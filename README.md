@@ -41,7 +41,7 @@ Most "personal" assistants send every word you say to someone else's server and 
 
 ## Features
 
-- 🎙️ **Hands-free voice.** Offline "Ultron" wake word + faster-whisper speech-to-text, a deep metallic voice (Edge neural TTS, or fully offline SAPI).
+- 🎙️ **Hands-free voice.** Offline "Ultron" wake word + faster-whisper speech-to-text, a deep metallic voice (Edge neural TTS, an offline Piper neural voice, or SAPI as a last resort). Speaks and understands Brazilian Portuguese ([docs](docs/ultron-portugues.md)).
 - 🔴 **Floating orb + holographic HUD.** An always-on-top neural orb on your desktop, and a full-screen sci-fi HUD with live transcript at `/ultron`.
 - 🧠 **A neural orb that shows its work.** The HUD's core is a live WebGL2 dust cloud: it ripples as you talk, folds tighter the harder Ultron thinks, spins two rings while a tool runs and pulses as it speaks. Open `/ultron?orbdemo` to tour every state; Settings → Core switches back to the classic sphere.
 - ⚡ **Sub-second replies.** Instant local path for time, volume, media, brightness, lock and app launching (~0.1 s, no model call). Cloud replies stream sentence by sentence.
@@ -49,7 +49,11 @@ Most "personal" assistants send every word you say to someone else's server and 
 - 🏠 **Local fallback.** Any [Ollama](https://ollama.com) model (default `qwen3.5:2b`, runs on a 4 GB GPU).
 - 🧰 **Real tools.** Weather, web search, reminders + morning brief, Google Calendar, Gmail (read + draft), memory, files, clipboard, media keys, open/close apps, browser automation, "what's on my screen".
 - 📱 **Telegram bot.** Text or voice notes in, voice replies out, locked to your own chat.
-- 🛡️ **Safety built in.** Secret/OTP/card redaction before anything reaches a model, approval gates on side effects, an action log, CSRF + DNS-rebinding protection.
+- 👁️ **Sees the screen.** Windows OCR and the OmniParser icon detector find buttons and text in any app before clicking, and check that the screen reacted ([docs](docs/ultron-visao.md)).
+- 🪟 **Windows, mouse and files.** Arrange windows, scroll, drag, and manage files in your own folders (deleting only to the Recycle Bin) ([docs](docs/ultron-janelas-arquivos.md)).
+- 🗂️ **Multi-step tasks.** Plan → act → verify each step, retry or replan, and learn procedures you teach it or that are written in a document ([docs](docs/ultron-tarefas.md)).
+- 🔌 **MCP servers (optional).** Playwright MCP and other MCP servers as extra tools, under the same permission rules ([docs](docs/ultron-mcp.md)).
+- 🛡️ **Safety built in.** Permission levels (read / safe / confirm / critical / forbidden), "I confirm" for money and deleting, dangerous commands blocked, an emergency stop (Ctrl+Alt+End, mouse in the corner, or "stop everything") ([docs](docs/ultron-seguranca.md)), secret/OTP/card redaction before anything reaches a model, an action log, CSRF + DNS-rebinding protection.
 - 🧪 **The whole OpenJarvis framework.** Agents, skills, presets, memory backends, evals and the learning loop are all still here via the `ultron` CLI.
 
 ---
