@@ -37,6 +37,7 @@ import httpx
 import numpy as np
 
 from ultron.core.paths import get_config_dir
+from ultron.server import ultron_emergency as emergency
 
 ROOT = Path(__file__).resolve().parents[2]
 HOME_DIR = get_config_dir()
@@ -615,6 +616,11 @@ class Ears:
                 self.app.mouth.say("Yes, sir?")
                 self.app.conversing = True
             return
+        if emergency.PANIC.match(
+            text
+        ):  # "stop everything" / "para tudo": halt all actions
+            emergency.trigger("voice")
+            return
         if _STOP.match(text):
             self.app.mouth.stop()
             self.app.conversing = False
@@ -806,6 +812,7 @@ class Widget:
         "paused": 0.55,
         "error": 0.9,
         "starting": 0.6,
+        "stopped": 1.0,
     }
     ACTIVE = ("hearing", "thinking", "speaking", "follow")
     SIZE = 96
@@ -871,6 +878,7 @@ class Widget:
                     "thinking",
                     "follow",
                     "error",
+                    "stopped",
                 ):
                     self.pil[st] = orb_frames(
                         UltronApp.COLORS[st], self.SIZE, active=st in self.ACTIVE
@@ -881,6 +889,9 @@ class Widget:
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
         self.menu = tk.Menu(self.win, tearoff=0)
         self.menu.add_command(label="Open Ultron", command=open_hud)
+        self.menu.add_command(
+            label="EMERGENCY STOP / resume", command=app._toggle_emergency
+        )
         self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
         for ev, fn in (
             ("<ButtonPress-1>", self._down),
@@ -954,6 +965,7 @@ class UltronApp:
         "paused": (110, 110, 110),
         "error": (180, 0, 200),
         "starting": (110, 110, 110),
+        "stopped": (255, 200, 0),
     }
     TIPS = {
         "idle": 'Ultron: say "Ultron"',
@@ -964,6 +976,7 @@ class UltronApp:
         "paused": "Ultron: microphone off",
         "error": "Ultron: microphone problem (see desktop.log)",
         "starting": "Ultron: starting up",
+        "stopped": 'Ultron: EMERGENCY STOP on (say "resume" or use the menu)',
     }
 
     def __init__(self):
@@ -976,6 +989,34 @@ class UltronApp:
         self.state = ""
         self.icon = None
         self.done = False
+        emergency.on_trigger(self._on_emergency)
+
+    def _on_emergency(self, source: str) -> None:
+        """Whatever pulled the switch (hotkey, corner, voice, the server): go quiet now."""
+        self.mouth.stop()
+        self.conversing = False
+        self.set_state("stopped")
+        from ultron.server.ultron_policy import t
+
+        self.mouth.say(t("Emergency stop.", "Parada de emergência."))
+        if self.icon is not None:
+            try:
+                self.icon.notify(
+                    t(
+                        f"Emergency stop ({source}). Every action is halted until you resume.",
+                        f"Parada de emergência ({source}). Todas as ações estão suspensas até você retomar.",
+                    ),
+                    "Ultron",
+                )
+            except Exception:
+                pass
+
+    def _toggle_emergency(self, _icon=None, _item=None) -> None:
+        if emergency.active():
+            emergency.clear("tray")
+            self.state = ""  # let the ears loop repaint the normal state
+        else:
+            emergency.trigger("tray")
 
     def _image(self, rgb):
         from PIL import Image, ImageDraw
@@ -987,6 +1028,8 @@ class UltronApp:
         return img
 
     def set_state(self, state: str) -> None:
+        if emergency.active() and state in ("idle", "follow", "paused"):
+            state = "stopped"  # keep the warning colour while the switch is pulled
         if state == self.state or self.icon is None:
             return
         self.state = state
@@ -1045,6 +1088,14 @@ class UltronApp:
         return pystray.Menu(
             Item("Open Ultron", lambda *_: open_hud(), default=True),
             Item(
+                lambda _i: (
+                    "Resume actions"
+                    if emergency.active()
+                    else "EMERGENCY STOP (Ctrl+Alt+End)"
+                ),
+                self._toggle_emergency,
+            ),
+            Item(
                 "Floating widget",
                 lambda *_: self.toggle_widget(),
                 checked=lambda _i: self.s.get("widget", True),
@@ -1081,6 +1132,7 @@ class UltronApp:
 
     def _boot(self) -> None:
         self.set_state("starting")
+        emergency.start_watchers()  # hotkey + mouse corner, even if the server is down
         ensure_services()
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()

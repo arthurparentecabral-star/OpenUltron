@@ -336,6 +336,9 @@ def _warm_vision() -> None:
 
 
 def start() -> None:
+    from ultron.server import ultron_emergency
+
+    ultron_emergency.start_watchers()  # Ctrl+Alt+End / mouse corner halt every action
     threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
     threading.Thread(
         target=_warm_vision, name="ultron-warm-vision", daemon=True

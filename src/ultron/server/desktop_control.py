@@ -21,6 +21,8 @@ from typing import Any, NamedTuple
 
 import psutil
 
+from ultron.server.ultron_emergency import check as _halt_if_stopped
+
 TOOLS = [
     {
         "type": "function",
@@ -181,6 +183,7 @@ def press(combo: str) -> None:
             vks.append(ord(k.upper()))
         else:
             raise ValueError(f"Unknown key: {k}")
+    _halt_if_stopped()
     for vk in vks:
         _user32.keybd_event(vk, 0, 0, 0)
     for vk in reversed(vks):
@@ -190,9 +193,11 @@ def press(combo: str) -> None:
 def click_at(x: int, y: int, *, double: bool = False, right: bool = False) -> None:
     """Move the real mouse to screen point (x, y) and click."""
     down, up = (0x0008, 0x0010) if right else (0x0002, 0x0004)
+    _halt_if_stopped()
     _user32.SetCursorPos(int(x), int(y))
     time.sleep(0.05)
     for _ in range(2 if double else 1):
+        _halt_if_stopped()
         _user32.mouse_event(down, 0, 0, 0, 0)
         _user32.mouse_event(up, 0, 0, 0, 0)
         time.sleep(0.05)
@@ -217,6 +222,7 @@ def type_text(text: str) -> None:
         _fields_ = [("type", w.DWORD), ("u", _U)]
 
     for ch in text:
+        _halt_if_stopped()  # a long text stops mid-way when the switch is pulled
         if ch == "\n":
             press("enter")
             continue
