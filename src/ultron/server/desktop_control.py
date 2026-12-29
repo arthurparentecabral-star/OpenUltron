@@ -98,16 +98,46 @@ _RISKY = re.compile(
     r"desligar|reiniciar|permitir|conceder|aceitar|concordo|concordar)\b",
     re.I,
 )
+# In canonical form (ultron_policy.canonical_keys): modifiers first, aliases resolved.
 _RISKY_KEYS = {
     "alt+f4",
     "ctrl+w",
     "ctrl+shift+w",
     "shift+delete",
     "delete",
+    "ctrl+delete",
     "ctrl+shift+delete",
     "ctrl+alt+delete",
     "win+l",
+    "win+r",
+    "win+x",
+    "ctrl+shift+esc",
 }
+# Windows whose typed text runs as commands.
+_SHELLS = {
+    "cmd",
+    "powershell",
+    "pwsh",
+    "windowsterminal",
+    "wt",
+    "openconsole",
+    "conhost",
+    "bash",
+    "wsl",
+    "mintty",
+    "powershell_ise",
+}
+
+
+def is_shell(hwnd: int) -> bool:
+    pid = w.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    try:
+        exe = psutil.Process(pid.value).name().lower().removesuffix(".exe")
+    except psutil.Error:
+        return False
+    return exe in _SHELLS
+
 
 _VK = {
     "ctrl": 0x11,
@@ -439,7 +469,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     with auto.UIAutomationInitializerInThread():
         app = str(args.get("app", "") or "")
         if name == "desktop_keys":
-            combo = str(args.get("keys", "")).strip().lower().replace(" ", "")
+            from ultron.server.ultron_policy import canonical_keys
+
+            combo = canonical_keys(str(args.get("keys", "")))
             if combo in _RISKY_KEYS:
                 return {
                     "confirm": f"I'm about to press {combo} in {app or 'the active window'}. That can close or delete "
@@ -486,23 +518,45 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             )
             if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
                 return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
-            if field:
-                ctrl = _find(win, field)
-                if ctrl is None:
-                    return f"I couldn't find a field called {field} in {win.Name}."
-                if ctrl.password:
-                    return "That's a password field, so I won't type into it. Please type it yourself."
-                focus(win.NativeWindowHandle)
-                click_at(ctrl.x, ctrl.y)
-            elif not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
-            focused = auto.GetFocusedControl()
-            if focused is not None and getattr(focused, "IsPassword", False):
-                return "The focused field is a password field, so I won't type into it."
-            type_text(text)
-            return f"Typed into {field or win.Name}."
+            if is_shell(win.NativeWindowHandle):
+                # Text typed into a terminal runs as a command: read it back exactly.
+                from ultron.ultron_lang import t
+
+                return {
+                    "confirm": t(
+                        f"I'm about to type this into the terminal {win.Name}: «{text[:300]}». "
+                        "Typed into a terminal, it runs as a command. Say yes to type it, "
+                        "or cancel.",
+                        f"Vou digitar isto no terminal {win.Name}: «{text[:300]}». "
+                        "Num terminal, isso roda como comando. Diga sim para digitar, "
+                        "ou cancele.",
+                    ),
+                    "action": "type",
+                    "args": {"text": text, "field": field, "app": app},
+                }
+            return _type_into(win, text, field)
 
     return f"Unknown desktop tool {name}"
+
+
+def _type_into(win: Any, text: str, field: str) -> str:
+    import uiautomation as auto
+
+    if field:
+        ctrl = _find(win, field)
+        if ctrl is None:
+            return f"I couldn't find a field called {field} in {win.Name}."
+        if ctrl.password:
+            return "That's a password field, so I won't type into it. Please type it yourself."
+        focus(win.NativeWindowHandle)
+        click_at(ctrl.x, ctrl.y)
+    elif not focus(win.NativeWindowHandle):
+        return f"Windows wouldn't let me focus {win.Name}."
+    focused = auto.GetFocusedControl()
+    if focused is not None and getattr(focused, "IsPassword", False):
+        return "The focused field is a password field, so I won't type into it."
+    type_text(text)
+    return f"Typed into {field or win.Name}."
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
@@ -510,6 +564,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
 
     with auto.UIAutomationInitializerInThread():
         win = _window(args.get("app", ""))
+        if action == "type":
+            if win is None:
+                return "That window is gone."
+            return _type_into(win, args["text"], args.get("field", ""))
         if action == "keys":
             if win is not None and not focus(win.NativeWindowHandle):
                 return f"Windows wouldn't let me focus {win.Name}."

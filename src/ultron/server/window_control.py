@@ -294,6 +294,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if dst is None:
             return f"I couldn't find “{dst_name}” on the screen."
         payload = {
+            "from_target": src_name,
+            "to_target": dst_name,
+            "app": app,
             "x0": src.x,
             "y0": src.y,
             "x1": dst.x,
@@ -312,9 +315,16 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 "action": "drag",
                 "args": payload,
             }
-        return execute("drag", payload)
+        return _drag(payload)
 
     return f"Unknown window tool {name}"
+
+
+def _drag(args: dict[str, Any]) -> str:
+    from ultron.server import desktop_control
+
+    desktop_control.drag(args["x0"], args["y0"], args["x1"], args["y1"])
+    return f"Dragged “{args.get('what', '')}” onto “{args.get('onto', '')}”."
 
 
 def _risky_drop(label: str) -> bool:
@@ -335,9 +345,32 @@ def execute(action: str, args: dict[str, Any]) -> str:
             return "That window is already closed."
         arrange(hwnd, "close")
         return f"Asked “{args.get('title', '')}” to close."
-    if action == "drag":
-        from ultron.server import desktop_control
+    if action == "drag":  # approved: find both ends again, as they are now
+        from ultron.server import vision_control
 
-        desktop_control.drag(args["x0"], args["y0"], args["x1"], args["y1"])
-        return f"Dragged “{args.get('what', '')}” onto “{args.get('onto', '')}”."
+        src = vision_control.relocate(
+            {
+                "target": args.get("from_target"),
+                "label": args.get("what"),
+                "app": args.get("app", ""),
+                "x": args["x0"],
+                "y": args["y0"],
+            }
+        )
+        if isinstance(src, str):
+            return src
+        dst = vision_control.relocate(
+            {
+                "target": args.get("to_target"),
+                "label": args.get("onto"),
+                "app": args.get("app", ""),
+                "x": args["x1"],
+                "y": args["y1"],
+            }
+        )
+        if isinstance(dst, str):
+            return dst
+        return _drag(
+            {**args, "x0": src["x"], "y0": src["y"], "x1": dst["x"], "y1": dst["y"]}
+        )
     return f"Unknown window action {action}"

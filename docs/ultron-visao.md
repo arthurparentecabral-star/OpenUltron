@@ -1,6 +1,13 @@
 # Visão do Ultron — Etapa 4
 
-O Ultron enxerga a tela **localmente**: nenhuma captura sai do PC.
+O Ultron enxerga a tela **localmente**: a captura (a imagem) nunca sai do PC, e
+a escolha de ícones e a verificação de passos usam só modelos locais.
+
+**Atenção:** o **texto** que `screen_read` lê (e os títulos de janela de
+`window_list`) é entregue ao modelo que está conduzindo a conversa, normalmente o
+da nuvem (OmniRoute). Senhas, códigos e cartões são mascarados antes, mas o resto
+do texto visível (e-mails, mensagens abertas) vai junto. Para uma pergunta privada
+sobre a tela, use o antigo `read_screen`, que responde só com o modelo local.
 
 ## Camadas (da mais exata para a mais cara)
 

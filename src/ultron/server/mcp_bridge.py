@@ -69,6 +69,8 @@ _PLAYWRIGHT = {
     "critical": ["browser_evaluate", "browser_run_code", "browser_file_upload"],
 }
 
+# Versions are pinned: "@latest" would download and run whatever is newest at
+# every start. Bump them on purpose, after reading the release notes.
 EXAMPLE = {
     "enabled": False,
     "servers": {
@@ -77,7 +79,7 @@ EXAMPLE = {
             "command": [
                 "npx",
                 "-y",
-                "@playwright/mcp@latest",
+                "@playwright/mcp@0.0.88",
                 "--browser",
                 "msedge",
                 "--user-data-dir",
@@ -91,7 +93,7 @@ EXAMPLE = {
             "enabled": False,
             "command": [
                 "uvx",
-                "mcp-server-time",
+                "mcp-server-time@2026.12.25",
                 "--local-timezone",
                 "America/Sao_Paulo",
             ],
@@ -99,7 +101,7 @@ EXAMPLE = {
         },
         "fetch": {
             "enabled": False,
-            "command": ["uvx", "mcp-server-fetch"],
+            "command": ["uvx", "mcp-server-fetch@2026.12.25"],
             "read": ["fetch"],
         },
     },

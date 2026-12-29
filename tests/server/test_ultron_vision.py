@@ -131,7 +131,7 @@ def test_risky_pt_click_asks_first(monkeypatch):
         lambda target, app="", use_vision=True: loc.Target(5, 5, target, "ocr"),
     )
     clicked = []
-    monkeypatch.setattr(vision_control, "execute", lambda a, args: clicked.append(args))
+    monkeypatch.setattr(vision_control, "_click", lambda args: clicked.append(args))
     for label in ("Excluir", "Comprar agora", "Esvaziar Lixeira", "Delete"):
         out = vision_control.run("screen_click", {"target": label}, "")
         assert isinstance(out, dict) and "confirm" in out, label

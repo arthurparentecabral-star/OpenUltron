@@ -41,8 +41,9 @@ ferramentas, respondendo), o passo conta como falho e o Ultron explica o motivo.
 
 Ao aprender, o Ultron **lê os passos de volta e espera o "sim"**: nem uma página
 nem um documento conseguem ensinar algo a ele escondido. Depois, ao dizer o
-nome ou a frase-gatilho ("faz o backup"), o planejador recebe os passos como
-guia. Cada passo continua passando pelas permissões normais, então um
+nome ou a frase-gatilho ("faz o backup"), ele **pergunta antes** ("Executo o seu
+procedimento … (2 passos: …)?") e só começa depois do "sim"; uma simples menção
+não dispara nada. O planejador recebe os passos como guia. Cada passo continua passando pelas permissões normais, então um
 procedimento nunca faz mais do que você poderia pedir diretamente.
 
 Os procedimentos ficam em `~/.openjarvis/ultron-procedures/<nome>/SKILL.md`, no
@@ -60,3 +61,14 @@ corpo). Dá para editar o arquivo à mão.
 - Com o OmniRoute desligado, a tarefa real parou e explicou o motivo, em vez de
   dizer "pronto". O caminho completo com o modelo na nuvem precisa ser testado
   com o OmniRoute rodando.
+- Com o `qwen3:4b` local no lugar da nuvem, a tarefa "abre a calculadora e
+  depois maximiza" funcionou de verdade, mas levou ~18 min: na prática o
+  executor precisa de um modelo rápido (o da nuvem).
+
+## Sem a nuvem
+
+O modelo local de reserva não tem ferramentas. Ele recebe um aviso explícito
+disso, e se mesmo assim responder como se tivesse agido ("abri", "salvei",
+"aprendi", "pronto, senhor"…), a resposta é trocada por uma explicação honesta:
+o Ultron não pode agir até a conexão voltar. Comandos instantâneos (hora, volume,
+abrir app) continuam funcionando sem a nuvem.

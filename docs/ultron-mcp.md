@@ -42,7 +42,7 @@ PC) são CRITICAL. O Playwright MCP bloqueia `file:` por conta própria.
 
 | Servidor | Como roda | Padrão |
 |---|---|---|
-| `playwright` | `npx @playwright/mcp` com Edge, perfil próprio em `~/.openjarvis/playwright-mcp-profile` e saída em `~/.openjarvis/playwright-mcp-output` | ligado (quando a ponte está ligada) |
+| `playwright` | `npx @playwright/mcp@0.0.88` com Edge, perfil próprio em `~/.openjarvis/playwright-mcp-profile` e saída em `~/.openjarvis/playwright-mcp-output` | ligado (quando a ponte está ligada) |
 | `time` | `uvx mcp-server-time` | desligado |
 | `fetch` | `uvx mcp-server-fetch` | desligado |
 
@@ -53,6 +53,10 @@ apenas essas ferramentas são oferecidas.
 
 Medido aqui: o Playwright MCP sobe em ~3 s (~8 s no primeiro `npx`) e oferece
 25 ferramentas. Navegou numa página local e o snapshot encontrou os botões.
+
+As versões são **fixas** no exemplo (`@playwright/mcp@0.0.88`,
+`mcp-server-time@2026.12.25`, `mcp-server-fetch@2026.12.25`). Com `@latest`, cada
+início baixaria e rodaria a versão mais nova sem revisão. Atualize de propósito.
 
 ## Correção no cliente MCP
 

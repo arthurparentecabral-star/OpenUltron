@@ -122,6 +122,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "x": hit.x,
             "y": hit.y,
             "label": hit.label,
+            "target": target,
+            "source": hit.source,
             "app": app,
             "double": bool(args.get("double")),
             "right": bool(args.get("right")),
@@ -141,14 +143,50 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 "action": "click",
                 "args": payload,
             }
-        return execute("click", payload)
+        return _click(payload)
 
     return f"Unknown vision tool {name}"
 
 
+def relocate(args: dict[str, Any]) -> dict[str, Any] | str:
+    """Find an approved target again right before acting on it.
+
+    Minutes can pass between the question and the user's yes; the window may
+    have moved or changed. Click only if the same thing is still on screen
+    (same label, or for an unlabeled icon, within a few pixels of where it was).
+    """
+    from ultron.vision import locate
+
+    want = str(args.get("target") or args.get("label", ""))
+    hit = locate.find(want, str(args.get("app", "")))
+    if hit is None:
+        label = args.get("label", want)
+        return f"“{label}” isn't on the screen anymore, so I didn't click."
+    if args.get("source") == "icon" or hit.source == "icon":
+        near = abs(hit.x - args["x"]) <= 40 and abs(hit.y - args["y"]) <= 40
+        if not near:
+            return (
+                "That icon moved since you approved, so I didn't click. Ask me again."
+            )
+    elif locate.match_score(str(args.get("label", want)), hit.label) < 0.75:
+        return (
+            f"What's there now is “{hit.label}”, not “{args.get('label')}”, "
+            "so I didn't click. Ask me again."
+        )
+    return {**args, "x": hit.x, "y": hit.y, "label": hit.label}
+
+
 def execute(action: str, args: dict[str, Any]) -> str:
+    """Run an approved click, on the target as it is now."""
     if action != "click":
         return f"Unknown vision action {action}"
+    fresh = relocate(args)
+    if isinstance(fresh, str):
+        return fresh
+    return _click(fresh)
+
+
+def _click(args: dict[str, Any]) -> str:
     from ultron.server import desktop_control
     from ultron.vision import capture, diff
 

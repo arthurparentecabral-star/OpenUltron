@@ -22,6 +22,21 @@ Detalhes:
 - O nível 3 é decidido pelo **rótulo do alvo** (o botão, o link, a tecla), não pelo
   texto digitado. Digitar "comprar pão" num bloco de notas não é crítico; clicar
   em "Comprar agora" é.
+- **Exceção: texto que é um comando.** Digitar um comando que apaga, move, desliga,
+  mata processos, mexe em usuários/serviços/registro ou baixa e executa código
+  (`del`, `Remove-Item`, `rm`, `shutdown`, `taskkill`, `iwr … | iex`, `curl … | sh`,
+  `Start-Process … -Verb RunAs`…) é nível 3, onde quer que seja digitado. Só conta
+  quando o comando está no começo da linha (ou depois de `;`, `|`, `&`), então um
+  texto comum como "Delete the duplicates later" não é afetado.
+- **Terminais:** qualquer texto digitado numa janela de terminal (cmd, PowerShell,
+  Windows Terminal, WSL…) é lido de volta exatamente e espera um "sim", porque ali
+  ele roda como comando.
+- **Teclas:** cada combinação é normalizada antes de ser avaliada (`shift+del`,
+  `Del + Shift` e `shift+delete` são a mesma coisa), então um atalho perigoso não
+  escapa com outra grafia. Qualquer forma de "delete" é nível 3.
+- **Cliques aprovados:** depois do "sim", o Ultron localiza o alvo de novo e só
+  clica se ele ainda estiver lá (mesmo rótulo; um ícone sem nome, no mesmo lugar).
+  Se a janela mudou, ele avisa e não clica.
 - No nível 3, um "sim" simples recebe a resposta "esta ação é crítica, diga
   'confirmo'", e a ação continua esperando.
 - Ferramentas que já pedem confirmação com texto próprio (`close_app`, `power`,

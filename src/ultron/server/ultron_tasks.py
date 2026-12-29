@@ -93,6 +93,8 @@ class Task:
 
 
 _TASKS: dict[str, Task] = {}
+# A learned procedure waiting for the user's yes before it runs.
+_OFFERS: dict[str, dict[str, Any]] = {}
 
 
 def pending(conv: str) -> bool:
@@ -103,7 +105,29 @@ def cancel(conv: str) -> None:
     _TASKS.pop(conv, None)
 
 
-emergency.on_trigger(lambda *_: _TASKS.clear())
+def offer(conv: str, said: str, procedure: dict[str, Any]) -> str:
+    """Ask before running a learned procedure: a passing mention must not start it."""
+    _OFFERS[conv] = {"said": said, "procedure": procedure}
+    steps = procedure["steps"]
+    listed = "; ".join(steps[:5]) + ("…" if len(steps) > 5 else "")
+    return t(
+        f"Run your procedure “{procedure['title']}” ({len(steps)} steps: {listed})? "
+        "Say yes to start, or cancel.",
+        f"Executo o seu procedimento “{procedure['title']}” ({len(steps)} passos: "
+        f"{listed})? Diga sim para começar, ou cancele.",
+    )
+
+
+def take_offer(conv: str) -> dict[str, Any] | None:
+    return _OFFERS.pop(conv, None)
+
+
+def _halt_all(*_: Any) -> None:
+    _TASKS.clear()
+    _OFFERS.clear()
+
+
+emergency.on_trigger(_halt_all)
 
 
 # -- planning ------------------------------------------------------------------------

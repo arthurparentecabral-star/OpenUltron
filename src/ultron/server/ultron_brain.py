@@ -408,18 +408,56 @@ def persona(text: str) -> str:
     return OmniRouteEngine._persona(text)
 
 
+# The local backup model has no tools. Without this note (and the check below)
+# it would answer "done, I saved it" to an action it never did.
+_OFFLINE_NOTE = (
+    "IMPORTANT: your tools are unavailable right now (the cloud brain is offline). "
+    "You cannot open, close, click, type, save, send, delete, learn, remember or "
+    "change anything on the PC, in files, email or the calendar. If the user asks "
+    "for an action, say plainly that you can't do it until the connection is back. "
+    "Never say or imply that you did something."
+)
+# First-person claims of having acted (pt + en).
+_ACTION_CLAIM = re.compile(
+    r"\b(?:eu\s+)?(?:j[aá]\s+)?(?:abri|fechei|salvei|aprendi|enviei|mandei|apaguei|"
+    r"exclu[ií]|cliquei|digitei|criei|movi|copiei|renomeei|instalei|configurei|"
+    r"guardei|anotei|memorizei|agendei|desliguei|reiniciei|executei|maximizei|"
+    r"minimizei|ajustei|lembrarei)\b"
+    r"|\bfoi (?:feito|salvo|enviado|apagado)\b"
+    r"|\b(?:tenho|est[aá]) (?:o|a)? ?\w+ (?:salv[oa]|guardad[oa])\b"
+    r"|\bpronto,? senhor\b"
+    r"|\bI(?:'ve| have)?\s+(?:just\s+)?(?:opened|closed|saved|learned|sent|deleted|"
+    r"clicked|typed|created|moved|copied|renamed|installed|scheduled|set up|"
+    r"maximized|remembered|done that)\b",
+    re.I,
+)
+
+
+def _offline_reply() -> str:
+    return t(
+        "I can't do that right now, sir: my tools need the cloud brain, and it's "
+        "offline. I can still answer questions and run quick commands like the time, "
+        "volume or opening an app.",
+        "Não consigo fazer isso agora, senhor: minhas ferramentas precisam do cérebro "
+        "na nuvem, e ele está fora do ar. Ainda posso responder perguntas e fazer "
+        "comandos rápidos, como hora, volume ou abrir um aplicativo.",
+    )
+
+
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    msgs = [m for m in messages if m.get("role") != "tool"]
+    msgs = [{"role": "system", "content": _OFFLINE_NOTE}, *msgs]
     r = httpx.post(
         f"{LOCAL_URL}/v1/chat/completions",
-        json={
-            "model": LOCAL_MODEL,
-            "messages": [m for m in messages if m.get("role") != "tool"],
-            "max_tokens": 700,
-        },
+        json={"model": LOCAL_MODEL, "messages": msgs, "max_tokens": 700},
         timeout=120,
     )
     r.raise_for_status()
-    return r.json()["choices"][0]["message"]
+    msg = r.json()["choices"][0]["message"]
+    if _ACTION_CLAIM.search(msg.get("content") or ""):
+        logger.warning("local model claimed an action it can't do; replaced")
+        msg = {**msg, "content": _offline_reply()}
+    return msg
 
 
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
@@ -1123,6 +1161,19 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
             return
     ultron_tasks.cancel(conv)  # a new request replaces a paused task
 
+    offered = ultron_tasks.take_offer(conv)
+    if offered is not None:
+        if _YES.match(last):
+            yield {"type": "effort", "level": "hard", "round": 0}
+            yield from ultron_tasks.start(
+                conv, offered["said"], offered["said"], offered["procedure"]
+            )
+            return
+        if _NO.match(last):
+            yield t("Okay, I won't run it.", "Certo, não vou executar.")
+            return
+        # anything else: the offer lapses and the message is handled normally
+
     quick = _instant(conv, last)
     if quick is not None:
         yield quick
@@ -1130,9 +1181,12 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
 
     # Several actions, or a procedure the user taught: plan -> act -> verify.
     proc = ultron_procedures.match(last) if ultron_tasks.wants_task(last) else None
-    if proc is not None or ultron_tasks.is_multistep(last):
+    if proc is not None:  # a learned procedure runs only after a yes
+        yield ultron_tasks.offer(conv, last, proc)
+        return
+    if ultron_tasks.is_multistep(last):
         yield {"type": "effort", "level": "hard", "round": 0}
-        yield from ultron_tasks.start(conv, last, last, proc)
+        yield from ultron_tasks.start(conv, last, last, None)
         return
 
     from ultron.server import assistant_tools

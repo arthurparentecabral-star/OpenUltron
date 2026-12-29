@@ -274,9 +274,22 @@ def test_learned_procedure_guides_the_plan(env, monkeypatch):
         [{"content": "OK: aberto"}],
     )
     monkeypatch.setattr(brain, "_chat", model)
-    out = " ".join(say("faz o backup"))
+    ask = " ".join(say("faz o backup"))
+    assert "Run your procedure “Backup do relatório” (2 steps" in ask
+    assert model.prompts == []  # nothing planned or run before the yes
+    out = " ".join(say("sim"))
     assert "Following your procedure “Backup do relatório”" in out
     assert "1. Abra Documentos" in model.prompts[0]
+
+
+def test_a_procedure_offer_can_be_declined_or_lapse(env, monkeypatch):
+    procs.save("Backup do relatório", ["Abra Documentos"], triggers=["faz o backup"])
+    monkeypatch.setattr(brain, "_chat", lambda *a, **k: pytest.fail("must not run"))
+    say("faz o backup")
+    assert "won't run" in " ".join(say("não"))
+    say("faz o backup")
+    tasks.take_offer("c")  # e.g. the user moved on to something else
+    assert not tasks._OFFERS
 
 
 def test_learn_from_document_reads_back_extracted_steps(env, monkeypatch, tmp_path):

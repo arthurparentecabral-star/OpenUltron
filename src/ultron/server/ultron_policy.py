@@ -152,6 +152,44 @@ _CRITICAL_WORDS = [
     r"format (the )?(disk|drive|partition)",  # not Word's "Format" menu
     r"shift\+delete",
 ]
+# Typed text that runs a command which deletes, stops, reconfigures or runs code
+# downloaded from the internet: allowed, but only after "I confirm". Matched only
+# where a command starts (line start or after ; | &), so prose rarely trips it.
+_CRITICAL_COMMANDS = re.compile(
+    r"(?:^|[;&|\n]\s*|\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:/c|-c(?:ommand)?)\s+)"
+    r"(?:del|erase|rd|rmdir|rm|ri|remove-item|move-item|mv|shutdown|restart-computer|"
+    r"stop-computer|taskkill|stop-process|kill|format|cipher|takeown|icacls|wmic|"
+    r"schtasks|set-executionpolicy|net\s+(?:user|localgroup)|reg(?:\.exe)?\s+add|"
+    r"sc(?:\.exe)?\s+(?:delete|stop|config))\b"
+    r"|\b(?:iex|invoke-expression)\b"
+    r"|\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n]*\|\s*"
+    r"(?:iex|sh|bash|powershell|pwsh|cmd)\b"
+    r"|\bstart-process\b[^\n]*-verb\s+runas",
+    re.I | re.M,
+)
+
+_KEY_ALIASES = {
+    "del": "delete",
+    "control": "ctrl",
+    "return": "enter",
+    "escape": "esc",
+    "windows": "win",
+    "cmd": "win",
+    "super": "win",
+}
+_MODIFIERS = ("ctrl", "alt", "shift", "win")
+
+
+def canonical_keys(combo: str) -> str:
+    """'Del + Shift' -> 'shift+delete': one spelling per key combination, so a
+    risky combination can't slip through in another order or alias."""
+    keys = [k.strip().lower() for k in str(combo).split("+") if k.strip()]
+    keys = [_KEY_ALIASES.get(k, k) for k in keys]
+    mods = [m for m in _MODIFIERS if m in keys]
+    rest = [k for k in keys if k not in _MODIFIERS]
+    return "+".join(mods + rest)
+
+
 # Commands Ultron must never type or run, whatever the user says.
 _FORBIDDEN_PATTERNS = [
     r"\bformat(\.com)?\s+[a-z]:",
@@ -212,13 +250,21 @@ class Policy:
         )
 
     def classify(self, tool: str, args: dict[str, Any] | None) -> Decision:
-        args = args or {}
+        args = dict(args or {})
+        if args.get("keys"):
+            args["keys"] = canonical_keys(args["keys"])
         base = self.levels.get(tool, Level.CONFIRM)
         typed = " ".join(str(args.get(k, "")) for k in _TYPED_ARGS if args.get(k))
         if typed and (m := self.forbidden.search(typed)):
             return Decision(Level.FORBIDDEN, f"dangerous command “{m.group(0)}”")
         if base >= Level.FORBIDDEN:
             return Decision(base, f"{tool} is blocked by the policy file")
+        if typed and (m := _CRITICAL_COMMANDS.search(typed)):
+            return Decision(
+                max(base, Level.CRITICAL),
+                f"“{m.group(0).strip(' ;&|')}” runs a command that deletes, stops "
+                "or changes the system",
+            )
         if (
             tool not in _TYPING_TOOLS
         ):  # typed text is content, not the button being pressed

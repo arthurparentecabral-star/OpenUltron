@@ -174,7 +174,7 @@ def test_drag_onto_recycle_bin_asks(monkeypatch):
         lambda name, app="", use_vision=True: locate.Target(1, 2, name, "uia"),
     )
     dragged = []
-    monkeypatch.setattr(wc, "execute", lambda a, args: dragged.append(args) or "ok")
+    monkeypatch.setattr(wc, "_drag", lambda args: dragged.append(args) or "ok")
     out = wc.run("mouse_drag", {"from_target": "foto.jpg", "to_target": "Lixeira"}, "")
     assert "confirm" in out and dragged == []
     assert (
