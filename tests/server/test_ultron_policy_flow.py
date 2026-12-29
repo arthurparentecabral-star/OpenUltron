@@ -99,6 +99,30 @@ def test_critical_click_needs_i_confirm(env):
     assert env.executed == [("click", {"name": "Delete"})]
 
 
+def test_critical_module_question_keeps_wording_but_needs_i_confirm(env):
+    env.NAMES.add("files_delete")
+    real_run = env.run
+
+    def run_(name, args, said):
+        if name == "files_delete":
+            env.ran.append((name, args))
+            return {
+                "confirm": "Send x.txt to the Recycle Bin?",
+                "action": "recycle",
+                "args": {"path": "x.txt"},
+            }
+        return real_run(name, args, said)
+
+    env.run = run_
+    assert "NOT done" in run("files_delete", {"number": 1})
+    say = ultron_brain._DRAFTS["c"]["say"]
+    assert say.startswith("Send x.txt") and "I confirm" in say
+    assert env.executed == []  # the module only asked
+    assert "isn't enough" in answer("yes") and env.executed == []
+    assert answer("I confirm") == "executed recycle"
+    assert env.executed == [("recycle", {"path": "x.txt"})]
+
+
 def test_critical_can_be_cancelled(env):
     run("desktop_click", {"name": "Comprar agora"})
     assert answer("cancela") == "Okay, cancelled."

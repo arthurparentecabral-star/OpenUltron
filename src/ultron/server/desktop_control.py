@@ -208,6 +208,42 @@ def click_at(x: int, y: int, *, double: bool = False, right: bool = False) -> No
         time.sleep(0.05)
 
 
+def scroll_at(
+    x: int | None, y: int | None, notches: int, horizontal: bool = False
+) -> None:
+    """Turn the real mouse wheel; positive = down/right. (x, y) None = where it is."""
+    _halt_if_stopped()
+    if x is not None and y is not None:
+        _user32.SetCursorPos(int(x), int(y))
+        time.sleep(0.05)
+    flag = 0x1000 if horizontal else 0x0800  # MOUSEEVENTF_HWHEEL / _WHEEL
+    sign = 1 if horizontal else -1  # the vertical wheel's "down" is negative
+    for _ in range(min(abs(int(notches)), 50)):
+        _halt_if_stopped()
+        step = 120 * sign * (1 if notches > 0 else -1)
+        _user32.mouse_event(flag, 0, 0, ctypes.c_uint32(step & 0xFFFFFFFF).value, 0)
+        time.sleep(0.03)
+
+
+def drag(x0: int, y0: int, x1: int, y1: int) -> None:
+    """Press the real left button at (x0, y0), glide to (x1, y1) and release."""
+    _halt_if_stopped()
+    _user32.SetCursorPos(int(x0), int(y0))
+    time.sleep(0.08)
+    _user32.mouse_event(0x0002, 0, 0, 0, 0)  # left down
+    try:
+        steps = 20
+        for i in range(1, steps + 1):
+            _halt_if_stopped()  # releases the button below even when stopped
+            _user32.SetCursorPos(
+                int(x0 + (x1 - x0) * i / steps), int(y0 + (y1 - y0) * i / steps)
+            )
+            time.sleep(0.015)
+        time.sleep(0.1)
+    finally:
+        _user32.mouse_event(0x0004, 0, 0, 0, 0)  # left up
+
+
 def type_text(text: str) -> None:
     """Type any Unicode text with real key events (no clipboard involved)."""
 
@@ -244,9 +280,15 @@ def _window(app: str) -> Any:
     """Top-level window for *app* (process or title match), or the active one."""
     import uiautomation as auto
 
+    hwnd = hwnd_for(app)
+    return auto.ControlFromHandle(hwnd) if hwnd else None
+
+
+def hwnd_for(app: str) -> int | None:
+    """Window handle for *app* (process or title match); empty = the active one."""
     want = (app or "").lower().strip().removesuffix(".exe")
     if not want or want in {"active", "current", "this"}:
-        return auto.ControlFromHandle(_user32.GetForegroundWindow())
+        return _user32.GetForegroundWindow() or None
     alias = {
         "edge": "msedge",
         "microsoft edge": "msedge",
@@ -260,8 +302,7 @@ def _window(app: str) -> Any:
         "notepad": "notepad",
         "terminal": "windowsterminal",
     }.get(want, want)
-    hwnd = _find_hwnd(want, alias)
-    return auto.ControlFromHandle(hwnd) if hwnd else None
+    return _find_hwnd(want, alias)
 
 
 # Enumerating windows through UI Automation took ~4 s per call here; the plain

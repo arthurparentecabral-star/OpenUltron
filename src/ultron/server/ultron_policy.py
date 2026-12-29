@@ -60,11 +60,15 @@ _DEFAULT_LEVELS: dict[str, Level] = {
             "get_weather web_search check_email app_usage system_status startup_apps "
             "browser_read desktop_elements recall list_reminders calendar_events "
             "morning_brief read_screen find_files read_clipboard bugbounty_findings "
-            "screen_read screen_find"
+            "screen_read screen_find window_list files_list"
         ).split(),
         Level.READ,
     ),
-    "screen_click": Level.SAFE,
+    **dict.fromkeys(
+        "screen_click window_action mouse_scroll mouse_drag files_create_folder "
+        "files_copy".split(),
+        Level.SAFE,
+    ),
     # small, reversible, or already guarded inside the module
     **dict.fromkeys(
         (
@@ -81,12 +85,17 @@ _DEFAULT_LEVELS: dict[str, Level] = {
         "close_app clean_temp_files set_startup_app move_file power".split(),
         Level.CONFIRM,
     ),
+    "files_rename": Level.CONFIRM,
     # deletes something the user saved, and the module doesn't ask
     "forget": Level.CONFIRM,
+    # deleting files: only to the Recycle Bin, and only after "I confirm"
+    "files_delete": Level.CRITICAL,
 }
-# Tools whose module always returns {"confirm": ...} itself: let it word the question.
+# Tools whose module always returns {"confirm": ...} itself, before acting: let
+# it word the question (a CRITICAL one still needs "I confirm" to run).
 MODULE_CONFIRMS = frozenset(
-    "close_app clean_temp_files set_startup_app move_file power".split()
+    "close_app clean_temp_files set_startup_app move_file power files_rename "
+    "files_delete".split()
 )
 
 # Money and deleting, in the label of what is about to be clicked or pressed.
@@ -158,7 +167,7 @@ _FORBIDDEN_PATTERNS = [
 ]
 
 # Arguments that name the *target* of an action (what gets clicked/pressed/opened).
-_TARGET_ARGS = ("name", "text", "keys", "action", "target")
+_TARGET_ARGS = ("name", "text", "keys", "action", "target", "to_target")
 # Arguments that hold text to be typed or run.
 _TYPED_ARGS = ("text", "command", "code")
 _TYPING_TOOLS = frozenset({"desktop_type", "browser_type"})
@@ -245,6 +254,14 @@ def describe(tool: str, args: dict[str, Any]) -> str:
         f"{k}={str(v)[:60]}" for k, v in args.items() if v not in ("", None, False)
     )
     return f"{tool}({bits})"
+
+
+def critical_hint() -> str:
+    """Appended to a module's own question when the action is critical."""
+    return t(
+        " This is critical: say “I confirm” to do it, or cancel.",
+        " É uma ação crítica: diga “confirmo” para executar, ou cancele.",
+    )
 
 
 def ask_text(tool: str, args: dict[str, Any], d: Decision) -> str:

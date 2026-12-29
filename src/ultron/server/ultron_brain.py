@@ -341,6 +341,10 @@ _GUARD = (
     "When desktop_elements can't see it (games, custom-drawn apps, icons without names), "
     "use screen_read (OCR text), screen_find and screen_click (finds it by text or look, "
     "clicks, and tells you whether the screen changed). "
+    "Windows: window_list, window_action (focus, minimize, maximize, restore, snap_left, "
+    "snap_right, minimize_all, close); mouse_scroll and mouse_drag. "
+    "Files in the user's folders: files_list (numbers items), files_create_folder, "
+    "files_copy, files_rename, files_delete (only to the Recycle Bin, needs 'I confirm'). "
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
@@ -370,8 +374,10 @@ def _modules() -> tuple[Any, ...]:
         browser_control,
         bugbounty,
         desktop_control,
+        files_control,
         pc_control,
         vision_control,
+        window_control,
     )
 
     return (
@@ -379,6 +385,8 @@ def _modules() -> tuple[Any, ...]:
         browser_control,
         desktop_control,
         vision_control,
+        window_control,
+        files_control,
         assistant_tools,
         bugbounty,
     )
@@ -539,7 +547,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             )
         mod = next((m for m in _modules() if name in m.NAMES), None)
         if mod is not None:
-            if decision.level >= policy.Level.CRITICAL or (
+            if (
                 decision.level >= policy.Level.CONFIRM
                 and name not in policy.MODULE_CONFIRMS
             ):
@@ -558,13 +566,17 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             result = mod.run(name, args, said)
             if isinstance(result, dict) and "confirm" in result:
                 # Risky PC action: hold it; plain code runs it only after a yes.
+                level = max(decision.level, policy.Level.CONFIRM)
+                say = result["confirm"]
+                if level >= policy.Level.CRITICAL:
+                    say += policy.critical_hint()
                 _DRAFTS[conv] = {
                     "kind": "pc",
                     "mod": mod.__name__,
-                    "say": result["confirm"],
+                    "say": say,
                     "action": result["action"],
                     "args": result["args"],
-                    "level": int(max(decision.level, policy.Level.CONFIRM)),
+                    "level": int(level),
                 }
                 return _HELD
             return _shape(conv, result)
