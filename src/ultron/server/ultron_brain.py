@@ -338,6 +338,9 @@ _GUARD = (
     "browser_click, browser_type, browser_key, browser_devtools) for clicking and typing on websites. "
     "For any desktop app or a browser's own pop-ups/prompts, use desktop_elements then desktop_click "
     "(real mouse), desktop_type and desktop_keys (real keyboard). "
+    "When desktop_elements can't see it (games, custom-drawn apps, icons without names), "
+    "use screen_read (OCR text), screen_find and screen_click (finds it by text or look, "
+    "clicks, and tells you whether the screen changed). "
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
@@ -368,9 +371,17 @@ def _modules() -> tuple[Any, ...]:
         bugbounty,
         desktop_control,
         pc_control,
+        vision_control,
     )
 
-    return pc_control, browser_control, desktop_control, assistant_tools, bugbounty
+    return (
+        pc_control,
+        browser_control,
+        desktop_control,
+        vision_control,
+        assistant_tools,
+        bugbounty,
+    )
 
 
 def _tools() -> list[dict[str, Any]]:

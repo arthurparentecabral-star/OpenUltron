@@ -59,10 +59,12 @@ _DEFAULT_LEVELS: dict[str, Level] = {
         (
             "get_weather web_search check_email app_usage system_status startup_apps "
             "browser_read desktop_elements recall list_reminders calendar_events "
-            "morning_brief read_screen find_files read_clipboard bugbounty_findings"
+            "morning_brief read_screen find_files read_clipboard bugbounty_findings "
+            "screen_read screen_find"
         ).split(),
         Level.READ,
     ),
+    "screen_click": Level.SAFE,
     # small, reversible, or already guarded inside the module
     **dict.fromkeys(
         (
@@ -156,7 +158,7 @@ _FORBIDDEN_PATTERNS = [
 ]
 
 # Arguments that name the *target* of an action (what gets clicked/pressed/opened).
-_TARGET_ARGS = ("name", "text", "keys", "action")
+_TARGET_ARGS = ("name", "text", "keys", "action", "target")
 # Arguments that hold text to be typed or run.
 _TYPED_ARGS = ("text", "command", "code")
 _TYPING_TOOLS = frozenset({"desktop_type", "browser_type"})

@@ -90,7 +90,12 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 _RISKY = re.compile(
     r"\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|"
-    r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b",
+    r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree|"
+    # Portuguese (Windows and apps in pt-BR)
+    r"exclu[ií]r|excluir permanentemente|apagar|deletar|remover|formatar|desinstalar|instalar|"
+    r"enviar|publicar|postar|comprar|pagar|finalizar( compra| pedido)?|transferir|assinar|"
+    r"esvaziar( a)? lixeira|redefinir|restaurar padr[õo]es|sair( da conta)?|desconectar|"
+    r"desligar|reiniciar|permitir|conceder|aceitar|concordo|concordar)\b",
     re.I,
 )
 _RISKY_KEYS = {
