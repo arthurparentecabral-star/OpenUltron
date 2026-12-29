@@ -69,9 +69,8 @@ consultado em `GET /v1/ultron/emergency`.
 
 Um "stop" ou "para" simples continua apenas calando a fala, como antes.
 
-> Até a Etapa 2 (português), o reconhecimento de voz do app da bandeja está fixo
-> em inglês: por voz, use "stop everything" / "emergency stop" e "resume". As
-> frases em português já funcionam por texto (HUD, Telegram, chat).
+> Com o Ultron em português (veja `ultron-portugues.md`), "para tudo" e
+> "retomar" funcionam também por voz. Em inglês, use "stop everything" e "resume".
 
 ### Como funciona
 

@@ -26,13 +26,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
 
 from ultron.core.paths import get_config_dir
+from ultron.ultron_lang import lang, t  # noqa: F401 -- t is used by the callers too
 
 log = logging.getLogger(__name__)
 
@@ -236,16 +236,6 @@ def classify(tool: str, args: dict[str, Any] | None) -> Decision:
 
 
 # -- wording ---------------------------------------------------------------------------
-
-
-def lang() -> str:
-    return (
-        "pt" if os.environ.get("ULTRON_LANG", "en").lower().startswith("pt") else "en"
-    )
-
-
-def t(en: str, pt: str) -> str:
-    return pt if lang() == "pt" else en
 
 
 def describe(tool: str, args: dict[str, Any]) -> str:

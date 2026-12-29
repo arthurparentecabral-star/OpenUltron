@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from ultron.server import ultron_emergency as emergency
 from ultron.server import ultron_policy as policy
 from ultron.server.ultron_safety import log_action, recent_actions, redact
+from ultron.ultron_lang import clock, long_date, reply_rule, t
 
 logger = logging.getLogger(__name__)
 
@@ -644,7 +645,7 @@ def _text_tool_calls(content: str) -> list[dict[str, Any]]:
 
 def _who(addr: str) -> str:
     return (
-        "you"
+        t("you", "você")
         if addr.lower() == os.environ.get("GMAIL_ADDRESS", "").strip().lower()
         else addr
     )
@@ -658,9 +659,11 @@ def _announce(d: dict[str, Any]) -> str:
                 " Esta ação é crítica: só “confirmo” a executa.",
             )
         return d["say"]
-    return (
+    return t(
         f"Here's the draft to {_who(d['to'])}. Subject: {d['subject']}. Message: {d['body']} "
-        "Say send to send it, or cancel to discard it."
+        "Say send to send it, or cancel to discard it.",
+        f"Aqui está o rascunho para {_who(d['to'])}. Assunto: {d['subject']}. "
+        f"Mensagem: {d['body']} Diga envia para enviar, ou cancela para descartar.",
     )
 
 
@@ -723,12 +726,18 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 {"to": draft["to"], "subject": draft["subject"]},
                 "sent",
             )
-            return f"Done. Your email to {_who(draft['to'])} has been sent."
+            return t(
+                f"Done. Your email to {_who(draft['to'])} has been sent.",
+                f"Pronto. Seu e-mail para {_who(draft['to'])} foi enviado.",
+            )
         except Exception as exc:
             logger.warning("Sending email failed: %s", exc)
-            return f"I couldn't send that email: {exc}"
+            return t(
+                f"I couldn't send that email: {exc}",
+                f"Não consegui enviar esse e-mail: {exc}",
+            )
     if _NO.match(last):
-        return "Okay, I've discarded that draft."
+        return t("Okay, I've discarded that draft.", "Certo, descartei o rascunho.")
     return None  # anything else: the draft is dropped and the message handled normally
 
 
@@ -740,7 +749,9 @@ _TEXT_CALL_START = re.compile(r"<(tool_call|function=)")
 # word on a GTX 1650), so plain pattern matching is the fast path. Patterns are
 # anchored to the whole sentence: anything longer or compound goes to the cloud.
 _FILLER = re.compile(
-    r"^\W*((hey|ok|okay)\s+)?(ultron\W+)?(please\s+|can you\s+|could you\s+)?|\W*(please|ultron|sir)?\W*$",
+    r"^\W*((hey|ok|okay|ei|ô|oi)\s+)?(ultron\W+)?"
+    r"(please\s+|can you\s+|could you\s+|por favor\s+|(voc[êe] )?(pode|poderia|consegue)\s+)?"
+    r"|\W*(please|ultron|sir|por favor|senhor)?\W*$",
     re.I,
 )
 _N = r"(\d{1,3})\s*(%|percent)?"
@@ -821,9 +832,103 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     ),
 ]
 
+# The same instant commands in Brazilian Portuguese (answers in Portuguese).
+_SET = r"(coloca|coloque|p[õo]e|ponha|deixa|deixe|ajusta|ajuste|muda|mude|bota|bote)"
+_PT_N = r"(?P<n>\d{1,3})\s*(%|por cento)?"
+_INSTANT += [
+    (
+        re.compile(
+            r"(que|quais) horas? (s[ãa]o|[ée])( agora)?|me (diz|diga|fala|fale) (as |que )?horas?( s[ãa]o)?|horas",
+            re.I,
+        ),
+        lambda m: f"Agora são {clock(datetime.now())}.",
+    ),
+    (
+        re.compile(
+            r"que dia [ée] hoje|hoje [ée] que dia|qual( [ée])? a data( de hoje)?|que data [ée] hoje|data de hoje",
+            re.I,
+        ),
+        lambda m: f"Hoje é {long_date(datetime.now())}.",
+    ),
+    (
+        re.compile(rf"{_SET}( o)? volume (em|para|pra|no|a) {_PT_N}", re.I),
+        lambda m: ("media_control", {"action": "set_volume", "level": int(m["n"])}),
+    ),
+    (
+        re.compile(
+            r"(?P<up>(aumenta|aumente|sobe|suba)( o)? volume|volume (para cima|mais alto))"
+            r"|(abaixa|abaixe|diminui|diminua|baixa|baixe|reduz|reduza)( o)? volume"
+            r"|volume (para baixo|mais baixo)",
+            re.I,
+        ),
+        lambda m: (
+            "media_control",
+            {"action": "volume_up" if m["up"] else "volume_down"},
+        ),
+    ),
+    (
+        re.compile(
+            r"(des)?mut(a|ar|e)( o)?( som| [áa]udio| volume)?|tira( o)? som|modo mudo|fica mudo",
+            re.I,
+        ),
+        lambda m: ("media_control", {"action": "mute"}),
+    ),
+    (
+        re.compile(
+            r"(pausa|pause|pausar|toca|toque|tocar|continua|continue|despausa)"
+            r"( a| o)?( m[úu]sica| v[íi]deo| som)?|play",
+            re.I,
+        ),
+        lambda m: ("media_control", {"action": "play_pause"}),
+    ),
+    (
+        re.compile(
+            r"pr[óo]xima( m[úu]sica| faixa)?|(pula|pular|avan[çc]a|avance)( a| essa)?( m[úu]sica| faixa)?",
+            re.I,
+        ),
+        lambda m: ("media_control", {"action": "next"}),
+    ),
+    (
+        re.compile(
+            r"(m[úu]sica|faixa) anterior|volta( a)?( m[úu]sica| faixa)|anterior", re.I
+        ),
+        lambda m: ("media_control", {"action": "previous"}),
+    ),
+    (
+        re.compile(rf"{_SET}( o)? brilho( da tela)? (em|para|pra|no|a) {_PT_N}", re.I),
+        lambda m: ("set_brightness", {"level": int(m["n"])}),
+    ),
+    (
+        re.compile(
+            r"(bloqueia|bloqueie|trava|trave)( o| a)? (pc|computador|notebook|tela|sistema)",
+            re.I,
+        ),
+        lambda m: ("lock_pc", {}),
+    ),
+    (
+        re.compile(
+            r"o que (tem|h[áa]|est[áa]|aparece) na (minha )?tela( agora)?"
+            r"|(descreve|descreva|l[êe]|leia|olha|olhe)( a| minha)? tela"
+            r"|o que (eu )?estou vendo( agora)?",
+            re.I,
+        ),
+        lambda m: ("read_screen", {"question": "O que há nesta tela?"}),
+    ),
+    (
+        re.compile(
+            r"(abre|abra|abrir|inicia|inicie|executa|execute)( o| a)? "
+            r"(?P<app>[a-zà-ú][a-zà-ú ]{1,30})",
+            re.I,
+        ),
+        lambda m: ("open_app", {"name": m["app"].strip()}),
+    ),
+]
+
 
 def _instant(conv: str, said: str) -> str | None:
-    text = _FILLER.sub("", said.strip())
+    # Whisper scatters commas ("abre, calculadora."); they never change a command.
+    text = re.sub(r"\s*[,;]\s*", " ", said.strip())
+    text = _FILLER.sub("", text)
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
         if not m:
@@ -870,26 +975,45 @@ def _fix_heard(text: str) -> str:
 # stale prices) instead of calling its tools, so fetch the data first and hand it
 # over. ponytail: keyword heuristic; the model can still call tools for anything missed.
 _WEATHER_Q = re.compile(
-    r"\b(?:weather|temperature|forecast|raining|humidity)\b.*?\b(?:in|at|for|of)\s+([^?!.]+)",
+    r"\b(?:weather|temperature|forecast|raining|humidity)\b.*?\b(?:in|at|for|of)\s+([^?!.]+)"
+    # pt: "previsão do tempo para amanhã em São Paulo", "vai chover no Rio?"
+    # ("quanto tempo falta para o natal" is not weather)
+    r"|(?<!quanto )\b(?:clima|tempo|temperatura|previs[ãa]o|chov\w+|umidade)\b.*?"
+    r"\b(?:em|no|na|para|pra)\s+([^?!.]+)",
     re.I,
 )
 _LIVE_Q = re.compile(
     r"\b(latest|current(?:ly)?|today'?s?|tonight|tomorrow|yesterday|this (?:week|month|year)"
     r"|right now|news|headlines?|price|cost|rate|stocks?|shares?|score|won|winner|results?"
     r"|election|weather|temperature|forecast|who is|who's|who was|who won|when is|when did"
-    r"|when was|where is|how much|how many)\b",
+    r"|when was|where is|how much|how many"
+    # pt
+    r"|[úu]ltim[ao]s?|atual(?:mente)?|hoje|amanh[ãa]|ontem|agora|not[íi]cias?|manchetes?"
+    r"|pre[çc]o|cota[çc][ãa]o|quanto custa|valor|placar|resultados?|quem ganhou|quem venceu"
+    r"|quem [ée]|quem foi|quando (?:[ée]|foi|ser[áa])|onde fica|quantos|quantas|elei[çc][ãa]o"
+    r"|a[çc][õo]es|d[óo]lar|euro|bitcoin)\b",
     re.I,
 )
 _ASK = re.compile(
-    r"^\W*((hey|ok|okay)\s+)?((ultron|ultron)\W+)?((can|could|would|will) you\s+|please\s+)*"
-    r"((tell|show|give) me|let me know|find( out)?|check|look up|search( for| the web for)?)?\s*",
+    r"^\W*((hey|ok|okay|ei|ô|oi)\s+)?((ultron|ultron)\W+)?"
+    r"((can|could|would|will) you\s+|please\s+|por favor\s+|(voc[êe] )?(pode|poderia|consegue)\s+)*"
+    r"((tell|show|give) me|let me know|find( out)?|check|look up|search( for| the web for)?"
+    r"|me (diz|diga|fala|fale|conta|conte|mostra|mostre)|procura|pesquisa|busca|verifica|descobre)?\s*",
     re.I,
 )
 # Questions about the user, this PC or Ultron's own tools are not web questions.
 _PERSONAL = re.compile(
     r"\b(my|me|mine|i|i'?m|you|your|yourself|remind\w*|remember|e-?mails?|mail|inbox|"
     r"calendar|meetings?|screen|pc|computer|laptop|battery|cpu|disk|apps?|open|close|"
-    r"bug bounty|time is it|the time|date today)\b",
+    r"bug bounty|time is it|the time|date today|"
+    r"meu|minha|meus|minhas|eu|mim|comigo|voc[êe]|seu|sua|lembr\w*|caixa de entrada|"
+    r"agenda|reuni[õo]es|reuni[ãa]o|tela|computador|notebook|bateria|disco|aplicativos?|"
+    r"abr\w+|fech\w+|que horas|data de hoje)\b",
+    re.I,
+)
+_PLACE_NOISE = re.compile(
+    r"\b(right now|now|today|tomorrow|tonight|currently|please|"
+    r"agora|hoje|amanh[ãa]|hoje [àa] noite|esta noite|essa semana|esta semana|por favor)\b",
     re.I,
 )
 
@@ -899,12 +1023,10 @@ def _prefetch(conv: str, said: str) -> str | None:
     ask = _ASK.sub("", said.strip())
     m = _WEATHER_Q.search(ask)
     if m:
-        place = re.sub(
-            r"\b(right now|now|today|tomorrow|tonight|currently|please)\b",
-            "",
-            m.group(1),
-            flags=re.I,
-        ).strip(" ,")
+        place = _PLACE_NOISE.sub("", m.group(1) or m.group(2)).strip(" ,")
+        # "amanhã em São Paulo" -> "em São Paulo" -> "São Paulo"
+        place = re.sub(r"^(em|no|na|para|pra|de|do|da)\s+", "", place, flags=re.I)
+        place = re.sub(r"\s{2,}", " ", place).strip(" ,")
         if place:
             return _run_tool(conv, "get_weather", {"location": place}, said)
     if len(ask.split()) >= 2 and _LIVE_Q.search(ask) and not _PERSONAL.search(ask):
@@ -982,7 +1104,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     )
     guard = {
         "role": "system",
-        "content": f"{_GUARD}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_GUARD}{reply_rule()}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
     }
     convo = [guard, *messages]
     yield {"type": "effort", "level": "easy", "round": 0}

@@ -39,6 +39,7 @@ import tomllib
 
 from ultron.core.paths import get_config_dir
 from ultron.server.ultron_safety import _lock, db, looks_secret
+from ultron.ultron_lang import t
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO; Telegram URLs contain the bot token.
@@ -425,7 +426,10 @@ def read_screen(question: str) -> str:
                 {
                     "role": "user",
                     "content": (question or "Describe what is on this screen.")
-                    + " Answer briefly in plain English.",
+                    + t(
+                        " Answer briefly in plain English.",
+                        " Responda de forma breve em português do Brasil.",
+                    ),
                     "images": [base64.b64encode(buf.getvalue()).decode()],
                 }
             ],
@@ -874,10 +878,10 @@ if __name__ == "__main__":  # self-check of the gates (no side effects)
         and _SECRET_FILE.search("id_rsa")
         and not _SECRET_FILE.search("report.pdf")
     )
-    t = time.time()
+    t0 = time.time()
     print(
         "files:",
         [_show(p) for p in find_files(kind="pdf", folder="Downloads")][:3],
-        f"{time.time() - t:.1f}s",
+        f"{time.time() - t0:.1f}s",
     )
     print("assistant tool gates ok")

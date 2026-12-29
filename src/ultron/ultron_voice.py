@@ -14,7 +14,9 @@ import threading
 
 import numpy as np
 
-VOICE = os.environ.get("ULTRON_VOICE", "en-US-ChristopherNeural")
+# "" = the deep male voice for Ultron's language (ultron_lang): Antonio for
+# Portuguese, Christopher for English. ULTRON_VOICE pins any Edge voice.
+VOICE = os.environ.get("ULTRON_VOICE", "")
 PITCH = os.environ.get("ULTRON_PITCH", "-12Hz")
 RATE = os.environ.get("ULTRON_RATE", "-6%")
 
@@ -64,10 +66,12 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
     import edge_tts
     import soundfile as sf
 
+    from ultron.ultron_lang import edge_voice
+
     async def grab() -> bytes:
         buf = b""
         async for chunk in edge_tts.Communicate(
-            text, voice or VOICE, rate=RATE, pitch=PITCH
+            text, voice or VOICE or edge_voice(), rate=RATE, pitch=PITCH
         ).stream():
             if chunk["type"] == "audio":
                 buf += chunk["data"]
@@ -99,8 +103,15 @@ if __name__ == "__main__":
     assert np.allclose(fx(tone, sr, 0), tone)
     print("ultron fx ok")
     if len(sys.argv) > 1:  # python -m ultron.ultron_voice out.wav "text"
+        from ultron.ultron_lang import t
+
         a, r = synth(
-            sys.argv[2] if len(sys.argv) > 2 else "I am Ultron. How can I help, sir?"
+            sys.argv[2]
+            if len(sys.argv) > 2
+            else t(
+                "I am Ultron. How can I help, sir?",
+                "Eu sou Ultron. Como posso ajudar, senhor?",
+            )
         )
         open(sys.argv[1], "wb").write(wav_bytes(a, r))
         print("wrote", sys.argv[1])

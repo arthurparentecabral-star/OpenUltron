@@ -12,6 +12,7 @@ from ultron.server import ultron_emergency as emergency  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
+    monkeypatch.setenv("ULTRON_LANG", "en")  # wording checks below are in English
     monkeypatch.setattr(emergency, "FLAG", tmp_path / "EMERGENCY_STOP")
     monkeypatch.setattr(emergency, "_audit", lambda *a: None)
     emergency._event.clear()
