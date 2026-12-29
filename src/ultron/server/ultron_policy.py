@@ -167,10 +167,12 @@ _FORBIDDEN_PATTERNS = [
 ]
 
 # Arguments that name the *target* of an action (what gets clicked/pressed/opened).
-_TARGET_ARGS = ("name", "text", "keys", "action", "target", "to_target")
+_TARGET_ARGS = ("name", "text", "keys", "action", "target", "to_target", "element")
 # Arguments that hold text to be typed or run.
 _TYPED_ARGS = ("text", "command", "code")
-_TYPING_TOOLS = frozenset({"desktop_type", "browser_type"})
+_TYPING_TOOLS = frozenset(
+    {"desktop_type", "browser_type", "mcp_playwright_browser_type"}
+)
 
 
 def _load() -> dict[str, Any]:
@@ -254,6 +256,17 @@ def describe(tool: str, args: dict[str, Any]) -> str:
         f"{k}={str(v)[:60]}" for k, v in args.items() if v not in ("", None, False)
     )
     return f"{tool}({bits})"
+
+
+def register_levels(levels: dict[str, int]) -> None:
+    """Default levels for tools that appear at run time (MCP servers).
+
+    The user's policy file still overrides them: it is applied on top.
+    """
+    global _policy
+    for tool, lvl in levels.items():
+        _DEFAULT_LEVELS[tool] = Level(int(lvl))
+    _policy = None  # rebuilt with the new defaults on the next get()
 
 
 def critical_hint() -> str:

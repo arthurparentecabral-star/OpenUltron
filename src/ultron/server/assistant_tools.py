@@ -340,6 +340,9 @@ def start() -> None:
     from ultron.server import ultron_emergency
 
     ultron_emergency.start_watchers()  # Ctrl+Alt+End / mouse corner halt every action
+    from ultron.server import mcp_bridge
+
+    mcp_bridge.start_background()  # optional MCP servers (off unless configured)
     threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
     threading.Thread(
         target=_warm_vision, name="ultron-warm-vision", daemon=True

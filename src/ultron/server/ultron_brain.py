@@ -375,6 +375,7 @@ def _modules() -> tuple[Any, ...]:
         bugbounty,
         desktop_control,
         files_control,
+        mcp_bridge,
         pc_control,
         vision_control,
         window_control,
@@ -389,6 +390,7 @@ def _modules() -> tuple[Any, ...]:
         files_control,
         assistant_tools,
         bugbounty,
+        mcp_bridge,
     )
 
 
