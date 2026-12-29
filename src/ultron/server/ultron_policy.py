@@ -60,7 +60,7 @@ _DEFAULT_LEVELS: dict[str, Level] = {
             "get_weather web_search check_email app_usage system_status startup_apps "
             "browser_read desktop_elements recall list_reminders calendar_events "
             "morning_brief read_screen find_files read_clipboard bugbounty_findings "
-            "screen_read screen_find window_list files_list"
+            "screen_read screen_find window_list files_list list_procedures"
         ).split(),
         Level.READ,
     ),
@@ -86,6 +86,11 @@ _DEFAULT_LEVELS: dict[str, Level] = {
         Level.CONFIRM,
     ),
     "files_rename": Level.CONFIRM,
+    # teaching changes what Ultron will do later: read back, then a "yes"
+    **dict.fromkeys(
+        "learn_procedure learn_procedure_from_file forget_procedure".split(),
+        Level.CONFIRM,
+    ),
     # deletes something the user saved, and the module doesn't ask
     "forget": Level.CONFIRM,
     # deleting files: only to the Recycle Bin, and only after "I confirm"
@@ -95,7 +100,7 @@ _DEFAULT_LEVELS: dict[str, Level] = {
 # it word the question (a CRITICAL one still needs "I confirm" to run).
 MODULE_CONFIRMS = frozenset(
     "close_app clean_temp_files set_startup_app move_file power files_rename "
-    "files_delete".split()
+    "files_delete learn_procedure learn_procedure_from_file forget_procedure".split()
 )
 
 # Money and deleting, in the label of what is about to be clicked or pressed.

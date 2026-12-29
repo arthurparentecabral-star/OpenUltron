@@ -345,6 +345,8 @@ _GUARD = (
     "snap_right, minimize_all, close); mouse_scroll and mouse_drag. "
     "Files in the user's folders: files_list (numbers items), files_create_folder, "
     "files_copy, files_rename, files_delete (only to the Recycle Bin, needs 'I confirm'). "
+    "When the user teaches you how to do something, save it with learn_procedure "
+    "(or learn_procedure_from_file for a document); list_procedures, forget_procedure. "
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
@@ -377,6 +379,7 @@ def _modules() -> tuple[Any, ...]:
         files_control,
         mcp_bridge,
         pc_control,
+        ultron_procedures,
         vision_control,
         window_control,
     )
@@ -389,6 +392,7 @@ def _modules() -> tuple[Any, ...]:
         window_control,
         files_control,
         assistant_tools,
+        ultron_procedures,
         bugbounty,
         mcp_bridge,
     )
@@ -1103,16 +1107,32 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
             yield emergency.blocked_text()
         return
 
+    from ultron.server import ultron_procedures, ultron_tasks
+
     draft = _DRAFTS.pop(conv, None)
     if draft is not None:
         done = _approved(conv, draft, last)
         if done is not None:
             yield done
+            if ultron_tasks.pending(conv) and conv not in _DRAFTS:
+                if _NO.match(last) or emergency.active():
+                    ultron_tasks.cancel(conv)
+                    yield " " + t("Task cancelled.", "Tarefa cancelada.")
+                else:  # the held step was approved: carry on with the task
+                    yield from ultron_tasks.resume(conv, done)
             return
+    ultron_tasks.cancel(conv)  # a new request replaces a paused task
 
     quick = _instant(conv, last)
     if quick is not None:
         yield quick
+        return
+
+    # Several actions, or a procedure the user taught: plan -> act -> verify.
+    proc = ultron_procedures.match(last) if ultron_tasks.wants_task(last) else None
+    if proc is not None or ultron_tasks.is_multistep(last):
+        yield {"type": "effort", "level": "hard", "round": 0}
+        yield from ultron_tasks.start(conv, last, last, proc)
         return
 
     from ultron.server import assistant_tools
