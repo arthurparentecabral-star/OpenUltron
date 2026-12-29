@@ -53,8 +53,41 @@ frequência, acrescente a frase ali.
 | `ULTRON_VOICE` | Antonio (pt) / Christopher (en) | qualquer voz Edge |
 | `ULTRON_PITCH`, `ULTRON_RATE`, `ULTRON_FX` | `-12Hz`, `-6%`, `1` | grave, velocidade, efeito metálico (0 = limpo, 2 = pesado) |
 
+## Voz offline (Piper) — Etapa 3
+
+O Ultron fala mesmo sem internet. A ordem das vozes é:
+
+1. **Edge `pt-BR-AntonioNeural`** (online, a mais natural), exceto com *Private
+   voice* ligado;
+2. **Piper `pt_BR-cadu-medium`** (offline, neural): a voz pt-BR mais grave
+   medida (128 Hz), rebaixada mais 12% e com o mesmo efeito metálico. Sintetiza
+   6 s de fala em ~0,5 s no CPU;
+3. **SAPI do Windows** (robótica), só se nenhuma das anteriores estiver disponível.
+
+Vale para o app da bandeja, o HUD (`/v1/ultron/speak`) e as mensagens de voz do
+Telegram. *Private voice* na bandeja agora usa o Piper: nenhum texto sai do PC.
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `ULTRON_PIPER_VOICE` | `pt_BR-cadu-medium` / `en_US-ryan-medium` | outra voz Piper |
+| `ULTRON_PIPER_PITCH` | `0.88` | quanto mais baixo, mais grave (1.0 = natural) |
+| `ULTRON_PIPER_SPEED` | `1.0` | velocidade |
+
+Instalação (já feita neste PC) e vozes:
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe "piper-tts>=1.3"
+.venv\Scripts\python.exe -m ultron.ultron_piper --download
+.venv\Scripts\python.exe -m ultron.ultron_piper --sample amostra.wav "Olá, senhor."
+```
+
+O `piper-tts` é **GPL-3.0**. Por isso ele é um extra opcional (`voice-piper`),
+chamado só pela API pública, e o Ultron continua Apache-2.0. As vozes ficam em
+`~/.openjarvis/piper-voices`.
+
 ## Sobre a voz
 
-A voz é uma voz neural masculina grave em pt-BR com o efeito metálico em camadas
-do Ultron. Ela **não** é uma cópia da voz de nenhum dublador real. Para uma voz
-offline e treinada sob medida (Piper), veja a Etapa 3.
+As vozes são neurais masculinas graves em pt-BR com o efeito metálico em camadas
+do Ultron. Elas **não** são cópia da voz de nenhum dublador real. Uma voz Piper
+própria pode ser treinada no futuro, mas só com gravações de alguém que autorize
+o uso da própria voz.

@@ -319,10 +319,13 @@ class Mouth:
     def speaking(self) -> bool:
         return self.busy or not self.q.empty() or not self.ready.empty()
 
-    def _edge(self, text: str) -> np.ndarray | None:
+    def _voice(self, text: str):
+        """Edge online (unless Private voice), else offline Piper; raises if neither."""
         from ultron import ultron_voice
 
-        return ultron_voice.synth(text, self.s.get("voice") or None)
+        return ultron_voice.synth_best(
+            text, self.s.get("voice") or None, offline=self.s["private_voice"]
+        )
 
     def _local(self, text: str, gen: int) -> None:
         import comtypes.client
@@ -339,14 +342,13 @@ class Mouth:
             if gen != self.gen:
                 continue
             audio = None
-            if not self.s["private_voice"]:
-                try:
-                    audio = self._edge(text)
-                except Exception as exc:
-                    log.warning(
-                        "Online voice failed (%s); using the offline voice",
-                        type(exc).__name__,
-                    )
+            try:
+                audio = self._voice(text)
+            except Exception as exc:  # last resort below: the Windows SAPI voice
+                log.warning(
+                    "Ultron voices unavailable (%s); using Windows' voice",
+                    type(exc).__name__,
+                )
             self.ready.put((gen, text, audio))
 
     def _loop(self) -> None:
@@ -1158,7 +1160,7 @@ class UltronApp:
                 checked=lambda _i: self.s["listening"],
             ),
             Item(
-                "Private voice (offline, robotic)",
+                "Private voice (offline: Piper, else Windows)",
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
             ),

@@ -81,6 +81,32 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
     return fx(data, sr), sr
 
 
+def synth_best(
+    text: str, voice: str | None = None, offline: bool = False
+) -> tuple[np.ndarray, int]:
+    """Ultron's voice from the best engine available.
+
+    Online Edge neural voice first (unless offline=True, e.g. "Private voice"),
+    then the offline Piper voice (ultron_piper). Raises if neither works; the
+    caller then has its own last resort (Windows SAPI, Kokoro).
+    """
+    if not offline:
+        try:
+            return synth(text, voice)
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Online voice failed (%s); trying the offline Piper voice",
+                type(exc).__name__,
+            )
+    from ultron import ultron_piper
+
+    if ultron_piper.available():
+        return ultron_piper.synth(text)
+    raise RuntimeError("no Ultron voice available (offline and Piper not installed)")
+
+
 def wav_bytes(
     audio: np.ndarray, sr: int, fmt: str = "WAV", subtype: str | None = None
 ) -> bytes:
