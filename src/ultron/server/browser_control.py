@@ -102,7 +102,11 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 _RISKY_CLICK = re.compile(
     r"\b(buy|pay|purchase|order|checkout|place order|book|donate|subscribe|send|post|publish|submit|"
-    r"delete|remove|transfer|confirm|accept|agree|sign out|log ?out|unsubscribe|withdraw|deposit)\b",
+    r"delete|remove|transfer|confirm|accept|agree|sign out|log ?out|unsubscribe|withdraw|deposit|"
+    # Portuguese sites
+    r"comprar|compre|pagar|pague|pagamento|finalizar( compra| pedido)?|fechar pedido|reservar|"
+    r"doar|assinar|enviar|publicar|postar|excluir|apagar|deletar|remover|transferir|pix|"
+    r"confirmar|aceitar|concordo|sair( da conta)?|cancelar assinatura|sacar|depositar)\b",
     re.I,
 )
 _KEYS = {

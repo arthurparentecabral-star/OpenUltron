@@ -21,6 +21,8 @@ from typing import Any, NamedTuple
 
 import psutil
 
+from ultron.server.ultron_emergency import check as _halt_if_stopped
+
 TOOLS = [
     {
         "type": "function",
@@ -88,19 +90,54 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 _RISKY = re.compile(
     r"\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|"
-    r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b",
+    r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree|"
+    # Portuguese (Windows and apps in pt-BR)
+    r"exclu[ií]r|excluir permanentemente|apagar|deletar|remover|formatar|desinstalar|instalar|"
+    r"enviar|publicar|postar|comprar|pagar|finalizar( compra| pedido)?|transferir|assinar|"
+    r"esvaziar( a)? lixeira|redefinir|restaurar padr[õo]es|sair( da conta)?|desconectar|"
+    r"desligar|reiniciar|permitir|conceder|aceitar|concordo|concordar)\b",
     re.I,
 )
+# In canonical form (ultron_policy.canonical_keys): modifiers first, aliases resolved.
 _RISKY_KEYS = {
     "alt+f4",
     "ctrl+w",
     "ctrl+shift+w",
     "shift+delete",
     "delete",
+    "ctrl+delete",
     "ctrl+shift+delete",
     "ctrl+alt+delete",
     "win+l",
+    "win+r",
+    "win+x",
+    "ctrl+shift+esc",
 }
+# Windows whose typed text runs as commands.
+_SHELLS = {
+    "cmd",
+    "powershell",
+    "pwsh",
+    "windowsterminal",
+    "wt",
+    "openconsole",
+    "conhost",
+    "bash",
+    "wsl",
+    "mintty",
+    "powershell_ise",
+}
+
+
+def is_shell(hwnd: int) -> bool:
+    pid = w.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    try:
+        exe = psutil.Process(pid.value).name().lower().removesuffix(".exe")
+    except psutil.Error:
+        return False
+    return exe in _SHELLS
+
 
 _VK = {
     "ctrl": 0x11,
@@ -181,6 +218,7 @@ def press(combo: str) -> None:
             vks.append(ord(k.upper()))
         else:
             raise ValueError(f"Unknown key: {k}")
+    _halt_if_stopped()
     for vk in vks:
         _user32.keybd_event(vk, 0, 0, 0)
     for vk in reversed(vks):
@@ -190,12 +228,50 @@ def press(combo: str) -> None:
 def click_at(x: int, y: int, *, double: bool = False, right: bool = False) -> None:
     """Move the real mouse to screen point (x, y) and click."""
     down, up = (0x0008, 0x0010) if right else (0x0002, 0x0004)
+    _halt_if_stopped()
     _user32.SetCursorPos(int(x), int(y))
     time.sleep(0.05)
     for _ in range(2 if double else 1):
+        _halt_if_stopped()
         _user32.mouse_event(down, 0, 0, 0, 0)
         _user32.mouse_event(up, 0, 0, 0, 0)
         time.sleep(0.05)
+
+
+def scroll_at(
+    x: int | None, y: int | None, notches: int, horizontal: bool = False
+) -> None:
+    """Turn the real mouse wheel; positive = down/right. (x, y) None = where it is."""
+    _halt_if_stopped()
+    if x is not None and y is not None:
+        _user32.SetCursorPos(int(x), int(y))
+        time.sleep(0.05)
+    flag = 0x1000 if horizontal else 0x0800  # MOUSEEVENTF_HWHEEL / _WHEEL
+    sign = 1 if horizontal else -1  # the vertical wheel's "down" is negative
+    for _ in range(min(abs(int(notches)), 50)):
+        _halt_if_stopped()
+        step = 120 * sign * (1 if notches > 0 else -1)
+        _user32.mouse_event(flag, 0, 0, ctypes.c_uint32(step & 0xFFFFFFFF).value, 0)
+        time.sleep(0.03)
+
+
+def drag(x0: int, y0: int, x1: int, y1: int) -> None:
+    """Press the real left button at (x0, y0), glide to (x1, y1) and release."""
+    _halt_if_stopped()
+    _user32.SetCursorPos(int(x0), int(y0))
+    time.sleep(0.08)
+    _user32.mouse_event(0x0002, 0, 0, 0, 0)  # left down
+    try:
+        steps = 20
+        for i in range(1, steps + 1):
+            _halt_if_stopped()  # releases the button below even when stopped
+            _user32.SetCursorPos(
+                int(x0 + (x1 - x0) * i / steps), int(y0 + (y1 - y0) * i / steps)
+            )
+            time.sleep(0.015)
+        time.sleep(0.1)
+    finally:
+        _user32.mouse_event(0x0004, 0, 0, 0, 0)  # left up
 
 
 def type_text(text: str) -> None:
@@ -217,6 +293,7 @@ def type_text(text: str) -> None:
         _fields_ = [("type", w.DWORD), ("u", _U)]
 
     for ch in text:
+        _halt_if_stopped()  # a long text stops mid-way when the switch is pulled
         if ch == "\n":
             press("enter")
             continue
@@ -233,9 +310,15 @@ def _window(app: str) -> Any:
     """Top-level window for *app* (process or title match), or the active one."""
     import uiautomation as auto
 
+    hwnd = hwnd_for(app)
+    return auto.ControlFromHandle(hwnd) if hwnd else None
+
+
+def hwnd_for(app: str) -> int | None:
+    """Window handle for *app* (process or title match); empty = the active one."""
     want = (app or "").lower().strip().removesuffix(".exe")
     if not want or want in {"active", "current", "this"}:
-        return auto.ControlFromHandle(_user32.GetForegroundWindow())
+        return _user32.GetForegroundWindow() or None
     alias = {
         "edge": "msedge",
         "microsoft edge": "msedge",
@@ -249,8 +332,7 @@ def _window(app: str) -> Any:
         "notepad": "notepad",
         "terminal": "windowsterminal",
     }.get(want, want)
-    hwnd = _find_hwnd(want, alias)
-    return auto.ControlFromHandle(hwnd) if hwnd else None
+    return _find_hwnd(want, alias)
 
 
 # Enumerating windows through UI Automation took ~4 s per call here; the plain
@@ -387,7 +469,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     with auto.UIAutomationInitializerInThread():
         app = str(args.get("app", "") or "")
         if name == "desktop_keys":
-            combo = str(args.get("keys", "")).strip().lower().replace(" ", "")
+            from ultron.server.ultron_policy import canonical_keys
+
+            combo = canonical_keys(str(args.get("keys", "")))
             if combo in _RISKY_KEYS:
                 return {
                     "confirm": f"I'm about to press {combo} in {app or 'the active window'}. That can close or delete "
@@ -434,23 +518,45 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             )
             if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
                 return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
-            if field:
-                ctrl = _find(win, field)
-                if ctrl is None:
-                    return f"I couldn't find a field called {field} in {win.Name}."
-                if ctrl.password:
-                    return "That's a password field, so I won't type into it. Please type it yourself."
-                focus(win.NativeWindowHandle)
-                click_at(ctrl.x, ctrl.y)
-            elif not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
-            focused = auto.GetFocusedControl()
-            if focused is not None and getattr(focused, "IsPassword", False):
-                return "The focused field is a password field, so I won't type into it."
-            type_text(text)
-            return f"Typed into {field or win.Name}."
+            if is_shell(win.NativeWindowHandle):
+                # Text typed into a terminal runs as a command: read it back exactly.
+                from ultron.ultron_lang import t
+
+                return {
+                    "confirm": t(
+                        f"I'm about to type this into the terminal {win.Name}: «{text[:300]}». "
+                        "Typed into a terminal, it runs as a command. Say yes to type it, "
+                        "or cancel.",
+                        f"Vou digitar isto no terminal {win.Name}: «{text[:300]}». "
+                        "Num terminal, isso roda como comando. Diga sim para digitar, "
+                        "ou cancele.",
+                    ),
+                    "action": "type",
+                    "args": {"text": text, "field": field, "app": app},
+                }
+            return _type_into(win, text, field)
 
     return f"Unknown desktop tool {name}"
+
+
+def _type_into(win: Any, text: str, field: str) -> str:
+    import uiautomation as auto
+
+    if field:
+        ctrl = _find(win, field)
+        if ctrl is None:
+            return f"I couldn't find a field called {field} in {win.Name}."
+        if ctrl.password:
+            return "That's a password field, so I won't type into it. Please type it yourself."
+        focus(win.NativeWindowHandle)
+        click_at(ctrl.x, ctrl.y)
+    elif not focus(win.NativeWindowHandle):
+        return f"Windows wouldn't let me focus {win.Name}."
+    focused = auto.GetFocusedControl()
+    if focused is not None and getattr(focused, "IsPassword", False):
+        return "The focused field is a password field, so I won't type into it."
+    type_text(text)
+    return f"Typed into {field or win.Name}."
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
@@ -458,6 +564,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
 
     with auto.UIAutomationInitializerInThread():
         win = _window(args.get("app", ""))
+        if action == "type":
+            if win is None:
+                return "That window is gone."
+            return _type_into(win, args["text"], args.get("field", ""))
         if action == "keys":
             if win is not None and not focus(win.NativeWindowHandle):
                 return f"Windows wouldn't let me focus {win.Name}."

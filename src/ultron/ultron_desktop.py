@@ -37,6 +37,8 @@ import httpx
 import numpy as np
 
 from ultron.core.paths import get_config_dir
+from ultron.server import ultron_emergency as emergency
+from ultron.ultron_lang import t, whisper_code
 
 ROOT = Path(__file__).resolve().parents[2]
 HOME_DIR = get_config_dir()
@@ -61,19 +63,38 @@ _DEFAULTS = {
     "follow_up_s": 8,
     "pause_s": 1.1,
 }
+# What Whisper "hears" in silence or noise (English and Portuguese favourites).
 _HALLUCINATION = re.compile(
-    r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I
+    r"^\W*(thank you|thanks for watching|you|bye|\.+|okay|"
+    r"obrigad[oa]( por assistir)?|tchau(\W+tchau)*|at[eé] a pr[oó]xima|"
+    r"inscreva-se.*|legendas? .*|.*amara\.org.*)\W*$",
+    re.I,
 )
 _STOP = re.compile(
-    r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
+    r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup|"
+    r"para|pare|espera|chega|basta|sil[eê]ncio|quieto|cala a boca)\b\W*$",
+    re.I,
 )
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-_ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
-_WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
+_ULTRON = (
+    r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|"
+    r"ul tron|ultra on|ultraon|old ron|ultrón|"
+    r"outron|[uú]ltrom|ultr[aã]o|[uú]ltro|ultrone|ultr[oô]n|ultram)"  # how Whisper writes it in pt
+)
+_WAKE_PREFIX = re.compile(
+    r"^\W*(hey|hi|he|okay|ok|ei|ê|ô|ó|o|oi|olá|ola|e aí|fala)?\W*" + _ULTRON + r"\b\W*",
+    re.I,
+)
 _WAKE_ANY = re.compile(
     r"\b" + _ULTRON + r"\b", re.I
 )  # detection: "Ultron" anywhere in the burst
-_STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
+_STT_HINTS_EN = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
+# Whole command phrases work far better than a word list here: with the word list
+# base heard "que horas são" as "que oração"; with these phrases it got it right.
+_STT_HINTS_PT = (
+    "Ultron, que horas são, abre a calculadora, fecha o navegador, volume, música, "
+    "tela, lembrete, agenda, arquivo, pasta, YouTube, Chrome, Telegram, Gmail."
+)
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )
@@ -298,10 +319,13 @@ class Mouth:
     def speaking(self) -> bool:
         return self.busy or not self.q.empty() or not self.ready.empty()
 
-    def _edge(self, text: str) -> np.ndarray | None:
+    def _voice(self, text: str):
+        """Edge online (unless Private voice), else offline Piper; raises if neither."""
         from ultron import ultron_voice
 
-        return ultron_voice.synth(text, self.s.get("voice") or None)
+        return ultron_voice.synth_best(
+            text, self.s.get("voice") or None, offline=self.s["private_voice"]
+        )
 
     def _local(self, text: str, gen: int) -> None:
         import comtypes.client
@@ -318,14 +342,13 @@ class Mouth:
             if gen != self.gen:
                 continue
             audio = None
-            if not self.s["private_voice"]:
-                try:
-                    audio = self._edge(text)
-                except Exception as exc:
-                    log.warning(
-                        "Online voice failed (%s); using the offline voice",
-                        type(exc).__name__,
-                    )
+            try:
+                audio = self._voice(text)
+            except Exception as exc:  # last resort below: the Windows SAPI voice
+                log.warning(
+                    "Ultron voices unavailable (%s); using Windows' voice",
+                    type(exc).__name__,
+                )
             self.ready.put((gen, text, audio))
 
     def _loop(self) -> None:
@@ -367,6 +390,12 @@ def _persona(text: str) -> str:
             text,
             flags=re.I,
         )
+        text = re.sub(
+            r"\bcriad[oa] pel[oa] (meu|seu) criador\b",
+            f"criado por {creator}",
+            text,
+            flags=re.I,
+        )
     return text
 
 
@@ -376,6 +405,12 @@ class Brain:
         "Your manner is calm, confident, precise and a little dramatic, but always loyal and helpful to the user. "
         "You are speaking out loud: answer in one to three short sentences, no lists or markdown."
     )
+    SYSTEM_PT = (
+        "Você é Ultron, o assistente pessoal de IA do usuário, criado pelo seu criador. "
+        "Chame o usuário de 'senhor'. Seu jeito é calmo, confiante, preciso e um pouco "
+        "dramático, mas sempre leal e prestativo. Você está falando em voz alta: responda "
+        "em português do Brasil, em uma a três frases curtas, sem listas nem markdown."
+    )
 
     def __init__(self, mouth: Mouth):
         self.mouth = mouth
@@ -384,11 +419,20 @@ class Brain:
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
         messages = [
-            {"role": "system", "content": self.SYSTEM},
-            {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
+            {"role": "system", "content": t(self.SYSTEM, self.SYSTEM_PT)},
+            {
+                "role": "user",
+                "content": t(
+                    "Who are you, and are you made by NVIDIA?",
+                    "Quem é você, e você foi feito pela NVIDIA?",
+                ),
+            },
             {
                 "role": "assistant",
-                "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
+                "content": t(
+                    "I am Ultron, sir, an Artificial Intelligence created by your creator.",
+                    "Eu sou Ultron, senhor, uma Inteligência Artificial criada pelo seu criador.",
+                ),
             },
             *self.history[-12:],
         ]
@@ -412,7 +456,10 @@ class Brain:
                         pending = pending[m.end() :]
         except Exception as exc:
             log.warning("Brain request failed: %s", exc)
-            full = full or "Sorry sir, I can't reach my brain right now."
+            full = full or t(
+                "Sorry sir, I can't reach my brain right now.",
+                "Desculpe, senhor, não consigo falar com meu cérebro agora.",
+            )
             pending = pending or full
         if gen == self.mouth.gen:
             self.mouth.say(_persona(pending))
@@ -469,10 +516,18 @@ class Ears:
         from faster_whisper import WhisperModel
 
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
-        # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
-        wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+        # first moment of every burst of speech (~0.3 s on an idle CPU), then base hears the rest.
+        # Portuguese needs the multilingual models (measured on an i5-9300H, per sentence:
+        # tiny ~0.6 s, base ~1.0 s and right, small ~3.2 s); English keeps the .en ones.
+        en = whisper_code() == "en"
+        wake = WhisperModel(
+            "tiny.en" if en else "tiny",
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=2,
+        )
         stt = WhisperModel(
-            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
+            os.environ.get("ULTRON_DESKTOP_STT", "base.en" if en else "base"),
             device="cpu",
             compute_type="int8",
         )
@@ -482,7 +537,7 @@ class Ears:
     def is_wake(wake, audio: np.ndarray) -> bool:
         segs, _ = wake.transcribe(
             audio,
-            language="en",
+            language=whisper_code(),
             beam_size=1,
             hotwords="Ultron",
             without_timestamps=True,
@@ -593,7 +648,7 @@ class Ears:
             if not voiced and time.time() - start > 5:
                 self.app.set_state("idle")
                 if wake_word:
-                    self.app.mouth.say("Yes, sir?")
+                    self.app.mouth.say(t("Yes, sir?", "Pois não, senhor?"))
                     self.app.conversing = True
                 return
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
@@ -602,18 +657,23 @@ class Ears:
         # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
         segs, _ = stt.transcribe(
             audio,
-            language="en",
+            language=whisper_code(),
             beam_size=5,
             vad_filter=True,
-            initial_prompt=_STT_HINTS,
+            initial_prompt=_STT_HINTS_EN if whisper_code() == "en" else _STT_HINTS_PT,
         )
         text = " ".join(seg.text for seg in segs).strip()
         text = _WAKE_PREFIX.sub("", text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
             if wake_word:
-                self.app.mouth.say("Yes, sir?")
+                self.app.mouth.say(t("Yes, sir?", "Pois não, senhor?"))
                 self.app.conversing = True
+            return
+        if emergency.PANIC.match(
+            text
+        ):  # "stop everything" / "para tudo": halt all actions
+            emergency.trigger("voice")
             return
         if _STOP.match(text):
             self.app.mouth.stop()
@@ -806,6 +866,7 @@ class Widget:
         "paused": 0.55,
         "error": 0.9,
         "starting": 0.6,
+        "stopped": 1.0,
     }
     ACTIVE = ("hearing", "thinking", "speaking", "follow")
     SIZE = 96
@@ -871,6 +932,7 @@ class Widget:
                     "thinking",
                     "follow",
                     "error",
+                    "stopped",
                 ):
                     self.pil[st] = orb_frames(
                         UltronApp.COLORS[st], self.SIZE, active=st in self.ACTIVE
@@ -881,6 +943,9 @@ class Widget:
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
         self.menu = tk.Menu(self.win, tearoff=0)
         self.menu.add_command(label="Open Ultron", command=open_hud)
+        self.menu.add_command(
+            label="EMERGENCY STOP / resume", command=app._toggle_emergency
+        )
         self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
         for ev, fn in (
             ("<ButtonPress-1>", self._down),
@@ -954,6 +1019,7 @@ class UltronApp:
         "paused": (110, 110, 110),
         "error": (180, 0, 200),
         "starting": (110, 110, 110),
+        "stopped": (255, 200, 0),
     }
     TIPS = {
         "idle": 'Ultron: say "Ultron"',
@@ -964,6 +1030,7 @@ class UltronApp:
         "paused": "Ultron: microphone off",
         "error": "Ultron: microphone problem (see desktop.log)",
         "starting": "Ultron: starting up",
+        "stopped": 'Ultron: EMERGENCY STOP on (say "resume" or use the menu)',
     }
 
     def __init__(self):
@@ -976,6 +1043,34 @@ class UltronApp:
         self.state = ""
         self.icon = None
         self.done = False
+        emergency.on_trigger(self._on_emergency)
+
+    def _on_emergency(self, source: str) -> None:
+        """Whatever pulled the switch (hotkey, corner, voice, the server): go quiet now."""
+        self.mouth.stop()
+        self.conversing = False
+        self.set_state("stopped")
+        from ultron.server.ultron_policy import t
+
+        self.mouth.say(t("Emergency stop.", "Parada de emergência."))
+        if self.icon is not None:
+            try:
+                self.icon.notify(
+                    t(
+                        f"Emergency stop ({source}). Every action is halted until you resume.",
+                        f"Parada de emergência ({source}). Todas as ações estão suspensas até você retomar.",
+                    ),
+                    "Ultron",
+                )
+            except Exception:
+                pass
+
+    def _toggle_emergency(self, _icon=None, _item=None) -> None:
+        if emergency.active():
+            emergency.clear("tray")
+            self.state = ""  # let the ears loop repaint the normal state
+        else:
+            emergency.trigger("tray")
 
     def _image(self, rgb):
         from PIL import Image, ImageDraw
@@ -987,6 +1082,8 @@ class UltronApp:
         return img
 
     def set_state(self, state: str) -> None:
+        if emergency.active() and state in ("idle", "follow", "paused"):
+            state = "stopped"  # keep the warning colour while the switch is pulled
         if state == self.state or self.icon is None:
             return
         self.state = state
@@ -1045,6 +1142,14 @@ class UltronApp:
         return pystray.Menu(
             Item("Open Ultron", lambda *_: open_hud(), default=True),
             Item(
+                lambda _i: (
+                    "Resume actions"
+                    if emergency.active()
+                    else "EMERGENCY STOP (Ctrl+Alt+End)"
+                ),
+                self._toggle_emergency,
+            ),
+            Item(
                 "Floating widget",
                 lambda *_: self.toggle_widget(),
                 checked=lambda _i: self.s.get("widget", True),
@@ -1055,7 +1160,7 @@ class UltronApp:
                 checked=lambda _i: self.s["listening"],
             ),
             Item(
-                "Private voice (offline, robotic)",
+                "Private voice (offline: Piper, else Windows)",
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
             ),
@@ -1081,10 +1186,11 @@ class UltronApp:
 
     def _boot(self) -> None:
         self.set_state("starting")
+        emergency.start_watchers()  # hotkey + mouse corner, even if the server is down
         ensure_services()
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
-        self.mouth.say("Ultron online.")
+        self.mouth.say(t("Ultron online.", "Ultron online, senhor."))
 
     def run(self) -> None:
         import pystray

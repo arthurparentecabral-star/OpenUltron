@@ -40,10 +40,13 @@ const KOKORO_VOICES = [
   ['af_bella', 'Bella — American female'],
 ] as const;
 
+// A browser set to Portuguese starts Ultron in Brazilian Portuguese.
+const PT = typeof navigator !== 'undefined' && /^pt/i.test(navigator.language);
+
 type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -62,14 +65,14 @@ type Settings = {
 const DEFAULTS: Settings = {
   accent: 'ultron',
   ears: 'browser',
-  lang: 'en-IN',
+  lang: PT ? 'pt-BR' : 'en-IN',
   engine: 'ultron',
   browserVoice: '',
   kokoroVoice: 'bm_george',
   rate: 1.05,
   model: 'ultron-free',
   replyStyle: 'short',
-  callMe: 'sir',
+  callMe: PT ? 'senhor' : 'sir',
   creator: '',
   wakeWord: false,
   sensitivity: 3,
@@ -85,7 +88,7 @@ const IDLE_RECORDER_RESET_MS = 12000;
 const HISTORY_LIMIT = 12;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
-const STOP_WORDS = /^\s*(ok(ay)?\s+)?((ultron|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(ultron|ultron|please)?[\s.!]*$/i;
+const STOP_WORDS = /^\s*(ok(ay)?\s+)?((ultron|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup|para|pare|espera|chega|basta|sil[eê]ncio|quieto)\b[\s.!,]*(ultron|ultron|please)?[\s.!]*$/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
 function loadSettings(): Settings {
@@ -107,6 +110,8 @@ function systemPrompt(s: Settings): string {
   const language =
     s.lang === 'hi-IN'
       ? 'Reply in simple Hindi written in Latin letters (Hinglish).'
+      : s.lang === 'pt-BR'
+      ? 'Always reply in Brazilian Portuguese (pt-BR), even if the user mixes in English words.'
       : 'Always reply in English, even if the user mixes in Hindi words.';
   return (
     'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
@@ -185,9 +190,17 @@ async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
   return r.blob();
 }
 
-function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
+function pickBrowserVoice(name: string, lang = ''): SpeechSynthesisVoice | undefined {
   const voices = speechSynthesis.getVoices();
   if (name) return voices.find((v) => v.name === name);
+  if (/^pt/i.test(lang)) {
+    // Deep male Brazilian voice first (Edge: Antonio), then any pt-BR natural voice.
+    const pt =
+      voices.find((v) => /Antonio.*Natural/i.test(v.name)) ||
+      voices.find((v) => /pt-BR/i.test(v.lang) && /Natural/i.test(v.name)) ||
+      voices.find((v) => /^pt/i.test(v.lang));
+    if (pt) return pt;
+  }
   // Edge ships natural neural voices; prefer a British male, then any en-GB.
   return (
     voices.find((v) => /Ryan.*Natural|Thomas.*Natural/i.test(v.name)) ||
@@ -512,7 +525,7 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return resolve();
         const u = new SpeechSynthesisUtterance(text);
         const s = settingsRef.current;
-        const v = pickBrowserVoice(s.browserVoice);
+        const v = pickBrowserVoice(s.browserVoice, s.lang);
         if (v) u.voice = v;
         u.rate = s.rate;
         u.onend = u.onerror = () => resolve();
@@ -1085,7 +1098,7 @@ export function UltronPage() {
             <dt>Ears</dt>
             <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice, settings.lang)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
             <dt>Wake word</dt>
             <dd>{settings.wakeWord ? 'First question only' : 'Off'}</dd>
           </dl>
@@ -1221,6 +1234,7 @@ export function UltronPage() {
                 <option value="en-GB">English (UK)</option>
                 <option value="en-US">English (US)</option>
                 <option value="hi-IN">Hindi (Ultron replies in Hinglish)</option>
+                <option value="pt-BR">Português (Brasil)</option>
               </select>
             </label>
 
@@ -1239,7 +1253,7 @@ export function UltronPage() {
                 <select value={settings.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>
                   <option value="">Auto (best British voice)</option>
                   {voices
-                    .filter((v) => /^en/i.test(v.lang))
+                    .filter((v) => (settings.lang === 'pt-BR' ? /^pt/i : /^en/i).test(v.lang))
                     .map((v) => (
                       <option key={v.name} value={v.name}>
                         {v.name.replace(/^Microsoft /, '')} · {v.lang}

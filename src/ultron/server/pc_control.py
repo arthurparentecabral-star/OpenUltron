@@ -156,6 +156,19 @@ _ALIASES = {
     "vscode": "code",
     "visual studio code": "code",
     "control panel": "control",
+    # Portuguese names (Windows in pt-BR, or the user speaking Portuguese)
+    "navegador": "msedge",
+    "bloco de notas": "notepad",
+    "calculadora": "calc",
+    "explorador de arquivos": "explorer",
+    "explorador": "explorer",
+    "arquivos": "explorer",
+    "meus arquivos": "explorer",
+    "configurações": "ms-settings:",
+    "configuracoes": "ms-settings:",
+    "gerenciador de tarefas": "taskmgr",
+    "prompt de comando": "cmd",
+    "painel de controle": "control",
 }
 
 
